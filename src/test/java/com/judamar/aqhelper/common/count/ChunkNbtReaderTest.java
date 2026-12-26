@@ -65,7 +65,7 @@ class ChunkNbtReaderTest {
     }
 
     private ContainerRecord only(NbtCompound chunk) {
-        List<ContainerRecord> records = ChunkNbtReader.read(OW, chunk, zones).orElseThrow();
+        List<ContainerRecord> records = ChunkNbtReader.read(OW, 0, 0, chunk, zones).orElseThrow();
         assertEquals(1, records.size());
         return records.get(0);
     }
@@ -86,16 +86,15 @@ class ChunkNbtReaderTest {
                 container("minecraft:barrel", 1 - 16, 65, 2));
         ZoneSet wide = new ZoneSet(List.of(
                 new Zone("Norte", ZoneType.HALL, OW, List.of(Box.of(-32, 60, -32, 31, 70, 31)))));
-        assertEquals(3, ChunkNbtReader.read(OW, chunk, wide).orElseThrow().size());
-        chunk.putInt("xPos", 0);
-        chunk.putInt("zPos", 0);
-        assertEquals(1, ChunkNbtReader.read(OW, chunk, wide).orElseThrow().size());
+        // the position that was asked for decides, whatever the saved data says about itself
+        chunk.putInt("xPos", -1);
+        assertEquals(1, ChunkNbtReader.read(OW, 0, 0, chunk, wide).orElseThrow().size());
     }
 
     @Test void oldLayoutIsUnreadableNotEmpty() {
         NbtCompound old = new NbtCompound();
         old.put("Level", chunk());
-        assertTrue(ChunkNbtReader.read(OW, old, zones).isEmpty());
+        assertTrue(ChunkNbtReader.read(OW, 0, 0, old, zones).isEmpty());
     }
 
     @Test void wrongTypeListIsUnreadableNotEmpty() {
@@ -103,9 +102,9 @@ class ChunkNbtReaderTest {
         strings.add(NbtString.of("x"));
         NbtCompound chunk = new NbtCompound();
         chunk.put("block_entities", strings);
-        assertTrue(ChunkNbtReader.read(OW, chunk, zones).isEmpty());
+        assertTrue(ChunkNbtReader.read(OW, 0, 0, chunk, zones).isEmpty());
         chunk.putString("block_entities", "x");
-        assertTrue(ChunkNbtReader.read(OW, chunk, zones).isEmpty());
+        assertTrue(ChunkNbtReader.read(OW, 0, 0, chunk, zones).isEmpty());
     }
 
     @Test void damagedEntriesAreSkipped() {
@@ -113,7 +112,7 @@ class ChunkNbtReaderTest {
         noPos.remove("y");
         NbtCompound badItems = container("minecraft:barrel", 2, 65, 2);
         badItems.putString("Items", "x");
-        assertEquals(List.of(), ChunkNbtReader.read(OW, chunk(noPos, badItems), zones).orElseThrow());
+        assertEquals(List.of(), ChunkNbtReader.read(OW, 0, 0, chunk(noPos, badItems), zones).orElseThrow());
     }
 
     @Test void emptyShulkerHasNoItemsTag() {
@@ -123,7 +122,7 @@ class ChunkNbtReaderTest {
     }
 
     @Test void chunkWithoutContainersIsEmpty() {
-        assertEquals(List.of(), ChunkNbtReader.read(OW, chunk(), zones).orElseThrow());
+        assertEquals(List.of(), ChunkNbtReader.read(OW, 0, 0, chunk(), zones).orElseThrow());
     }
 
     @Test void doubleChestSpanComesFromThePalette() {

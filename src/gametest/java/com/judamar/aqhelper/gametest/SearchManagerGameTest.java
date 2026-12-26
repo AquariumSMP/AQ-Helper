@@ -1,14 +1,18 @@
 package com.judamar.aqhelper.gametest;
 
+import com.judamar.aqhelper.common.count.ContainerKey;
+import com.judamar.aqhelper.common.count.ContainerRecord;
 import com.judamar.aqhelper.common.model.Box;
 import com.judamar.aqhelper.common.model.Zone;
 import com.judamar.aqhelper.common.model.ZoneSet;
 import com.judamar.aqhelper.common.model.ZoneType;
+import com.judamar.aqhelper.common.net.Protocol;
 import com.judamar.aqhelper.common.net.ResultPacket;
 import com.judamar.aqhelper.common.net.SearchPacket;
 import com.judamar.aqhelper.server.SearchManager;
 import com.judamar.aqhelper.server.StorageReader;
 import com.mojang.authlib.GameProfile;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import net.fabricmc.fabric.api.entity.FakePlayer;
@@ -18,7 +22,12 @@ import net.minecraft.block.entity.LootableContainerBlockEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.network.ClientConnection;
+import net.minecraft.network.NetworkSide;
+import net.minecraft.network.packet.Packet;
+import net.minecraft.network.packet.s2c.play.CustomPayloadS2CPacket;
 import net.minecraft.registry.Registries;
+import net.minecraft.server.network.ServerPlayNetworkHandler;
 import net.minecraft.test.GameTest;
 import net.minecraft.test.TestContext;
 import net.minecraft.util.math.BlockPos;
@@ -39,7 +48,7 @@ public class SearchManagerGameTest implements FabricGameTest {
                         setup.chest().setStack(0, new ItemStack(Items.STONE, 10));
                     }
                     setup.expectHallLoose(10);
-                    setup.manager.stop(setup.id());
+                    setup.close();
                 })
                 .completeIfSuccessful();
     }
@@ -59,31 +68,95 @@ public class SearchManagerGameTest implements FabricGameTest {
                     }
                     setup.expectHallLoose(0);
                     context.assertTrue(setup.sent().containers().isEmpty(), "quedan cajas: " + setup.sent());
-                    setup.manager.stop(setup.id());
+                    setup.close();
                 })
                 .completeIfSuccessful();
     }
 
     @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_search_stop", tickLimit = 20000)
-    public void stoppingTheLastSearchStopsTheReader(TestContext context) {
+    public void stoppingTheLastSearchPausesAndThenStopsTheReader(TestContext context) {
         Setup setup = new Setup(context);
         setup.search(Items.AIR);
+        setup.manager.tick();
         context.assertTrue(StorageReader.active == null, "se aceptó una búsqueda de aire");
         setup.now += 1000;
         setup.search(Items.STONE);
-        context.assertTrue(StorageReader.active != null, "no arrancó el lector");
+        context.assertTrue(StorageReader.active == null, "request arrancó el lector fuera del tick");
+        setup.manager.tick();
+        context.assertTrue(StorageReader.active == setup.reader, "no arrancó el lector");
         setup.manager.stop(setup.id());
-        context.assertTrue(StorageReader.active == null, "el lector sigue activo");
+        context.assertTrue(StorageReader.active == setup.reader, "el lector no quedó en pausa");
+        // the clock stands still, so this one stays behind the gate
         setup.search(Items.STONE);
-        context.assertTrue(StorageReader.active == null, "parar y empezar saltó el límite");
-        setup.manager.stop(setup.id());
+        for (int i = 1; i < SearchManager.PAUSE_TICKS; i++) setup.manager.tick();
+        context.assertTrue(StorageReader.active == setup.reader, "se detuvo antes de tiempo");
+        setup.manager.tick();
+        context.assertTrue(StorageReader.active == null, "el lector sigue activo");
+        setup.now += 1000;
+        setup.manager.tick();
+        context.assertTrue(StorageReader.active == setup.reader, "no volvió a arrancar");
+        setup.close();
+        context.assertTrue(StorageReader.active == null, "un cambio de zonas en pausa no lo detuvo");
         context.complete();
+    }
+
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_search_resume", tickLimit = 20000)
+    public void aChangeDuringThePauseShowsAfterResuming(TestContext context) {
+        Setup setup = new Setup(context);
+        setup.search(Items.STONE);
+        int[] step = {0};
+        Object[] progress = {null};
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> setup.expectHallLoose(5))
+                .createAndAdd(() -> {
+                    if (step[0] == 0) {
+                        setup.manager.stop(setup.id());
+                        progress[0] = setup.reader.progress();
+                        setup.chest().setStack(0, new ItemStack(Items.STONE, 10));
+                    }
+                    // well past the reader's dirty interval
+                    context.assertTrue(++step[0] > 3 * StorageReader.DIRTY_INTERVAL, "en pausa");
+                    if (step[0] == 3 * StorageReader.DIRTY_INTERVAL + 1) {
+                        context.assertTrue(setup.stone() == 5, "se leyó en pausa: " + setup.stone());
+                        setup.now += 1000;
+                        setup.search(Items.STONE);
+                    }
+                    setup.expectHallLoose(10);
+                    context.assertTrue(setup.reader.progress() == progress[0], "la lectura volvió a empezar");
+                    setup.close();
+                })
+                .completeIfSuccessful();
+    }
+
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_search_late", tickLimit = 20000)
+    public void aLateBuildOfAStoppedOrReplacedSearchIsNotSent(TestContext context) {
+        Setup setup = new Setup(context);
+        List<Integer> received = setup.recordResults();
+        // a build finishes through server.execute, so it cannot land before this method returns
+        setup.search(1, Items.STONE);
+        setup.manager.tick();
+        setup.manager.tick();
+        setup.manager.stop(setup.id());
+        setup.now += 1000;
+        setup.search(2, Items.STONE);
+        for (int i = 0; i < SearchManager.SEND_INTERVAL + 2; i++) setup.manager.tick();
+        setup.now += 1000;
+        setup.search(3, Items.STONE);
+        setup.manager.tick();
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> {
+                    context.assertTrue(received.contains(3), "sin resultados: " + received);
+                    context.assertTrue(received.stream().allMatch(id -> id == 3), "llegó una búsqueda vieja: " + received);
+                    setup.close();
+                })
+                .completeIfSuccessful();
     }
 
     /** A chest with 5 stone in a hall, and a manager with its own reader, ticked every game tick. */
     private static final class Setup {
         final TestContext context;
         final FakePlayer player;
+        final StorageReader reader;
         final SearchManager manager;
         ZoneSet zones;
         long now;
@@ -98,8 +171,8 @@ public class SearchManagerGameTest implements FabricGameTest {
                     context.getWorld().getRegistryKey().getValue().toString(),
                     List.of(Box.of(from.getX(), from.getY(), from.getZ(), to.getX(), to.getY(), to.getZ())))));
             player = FakePlayer.get(context.getWorld(), new GameProfile(UUID.randomUUID(), "aq"));
-            manager = new SearchManager(context.getWorld().getServer(),
-                    new StorageReader(context.getWorld().getServer()), () -> zones, id -> player, () -> now);
+            reader = new StorageReader(context.getWorld().getServer());
+            manager = new SearchManager(context.getWorld().getServer(), reader, () -> zones, id -> player, () -> now);
             context.runAtEveryTick(manager::tick);
         }
 
@@ -108,7 +181,40 @@ public class SearchManagerGameTest implements FabricGameTest {
         }
 
         void search(Item item) {
-            manager.request(player, new SearchPacket(1, List.of(Registries.ITEM.getRawId(item))));
+            search(1, item);
+        }
+
+        void search(int searchId, Item item) {
+            manager.request(player, new SearchPacket(searchId, List.of(Registries.ITEM.getRawId(item))));
+        }
+
+        /** Stops the search and, through the zone change, the paused reader. */
+        void close() {
+            manager.stop(id());
+            manager.zonesChanged();
+        }
+
+        /** The stone of the chest as indexed by the reader. */
+        long stone() {
+            ContainerRecord record = reader.index().get(new ContainerKey(
+                    context.getWorld().getRegistryKey().getValue().toString(), context.getAbsolutePos(CHEST).asLong()));
+            return record == null ? 0 : record.items().get("minecraft:stone").loose();
+        }
+
+        /** The search ids of the results sent to the player from now on. */
+        List<Integer> recordResults() {
+            List<Integer> received = new ArrayList<>();
+            // the constructor installs itself as the player's handler
+            new ServerPlayNetworkHandler(context.getWorld().getServer(),
+                    new ClientConnection(NetworkSide.SERVERBOUND), player) {
+                @Override
+                public void sendPacket(Packet<?> packet) {
+                    if (packet instanceof CustomPayloadS2CPacket payload && payload.getChannel().equals(Protocol.RESULTS)) {
+                        received.add(payload.getData().readVarInt());
+                    }
+                }
+            };
+            return received;
         }
 
         UUID id() {

@@ -8,10 +8,13 @@ import com.judamar.aqhelper.common.net.SearchPacket;
 import com.judamar.aqhelper.common.net.ZonePackets;
 import com.judamar.aqhelper.common.storage.ZoneStore;
 import com.judamar.aqhelper.common.zone.ZoneService;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.WeakHashMap;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -34,6 +37,10 @@ public final class AqServer {
     private static SearchManager searches;
     /** Connections that said hello, by player; only touched on the server thread. */
     private static final Map<UUID, ServerPlayNetworkHandler> clients = new HashMap<>();
+
+    /** Connections already warned about an unreadable packet; used from their network threads. */
+    private static final Set<ServerPlayNetworkHandler> warned =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
 
     public static void init() {
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
@@ -90,7 +97,7 @@ public final class AqServer {
                 ZonePackets.Create request = ZonePackets.Create.read(buf);
                 server.execute(() -> handleZoneCreate(player, request));
             } catch (RuntimeException e) {
-                AqHelperMod.LOGGER.warn("AQ-Helper: ignored unreadable zone_create packet: {}", e.toString());
+                unreadable(handler, "zone_create", e);
             }
         });
 
@@ -99,7 +106,7 @@ public final class AqServer {
                 String name = buf.readString(ZonePackets.MAX_NAME);
                 server.execute(() -> handleZoneDelete(player, name));
             } catch (RuntimeException e) {
-                AqHelperMod.LOGGER.warn("AQ-Helper: ignored unreadable zone_delete packet: {}", e.toString());
+                unreadable(handler, "zone_delete", e);
             }
         });
 
@@ -110,7 +117,7 @@ public final class AqServer {
                     if (searches != null) searches.request(player, request);
                 });
             } catch (RuntimeException e) {
-                AqHelperMod.LOGGER.warn("AQ-Helper: ignored unreadable search_start packet: {}", e.toString());
+                unreadable(handler, "search_start", e);
             }
         });
 
@@ -118,6 +125,13 @@ public final class AqServer {
                 server.execute(() -> {
                     if (searches != null) searches.stop(player.getUuid());
                 }));
+    }
+
+    private static void unreadable(ServerPlayNetworkHandler handler, String packet, RuntimeException e) {
+        if (warned.add(handler)) {
+            AqHelperMod.LOGGER.warn("AQ-Helper: ignoring unreadable packets of {}, first a {}: {}",
+                    handler.player.getName().getString(), packet, e.toString());
+        }
     }
 
     public static ZoneSet zones() {

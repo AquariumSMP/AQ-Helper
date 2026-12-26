@@ -20,13 +20,12 @@ public final class ChunkNbtReader {
     private ChunkNbtReader() {}
 
     /** Empty means the chunk is unreadable, not that it has no containers. */
-    public static Optional<List<ContainerRecord>> read(String dimension, NbtCompound chunk, ZoneSet zones) {
+    public static Optional<List<ContainerRecord>> read(String dimension, int chunkX, int chunkZ, NbtCompound chunk,
+            ZoneSet zones) {
         if (!(chunk.get("block_entities") instanceof NbtList entities)
                 || !entities.isEmpty() && entities.getHeldType() != NbtElement.COMPOUND_TYPE) {
             return Optional.empty();
         }
-        boolean placed = chunk.contains("xPos", NbtElement.NUMBER_TYPE)
-                && chunk.contains("zPos", NbtElement.NUMBER_TYPE);
         List<ContainerRecord> records = new ArrayList<>();
         for (int i = 0; i < entities.size(); i++) {
             NbtCompound entity = entities.getCompound(i);
@@ -39,7 +38,7 @@ public final class ChunkNbtReader {
             int y = entity.getInt("y");
             int z = entity.getInt("z");
             // a block entity saved in another chunk's data is damage
-            if (placed && (x >> 4 != chunk.getInt("xPos") || z >> 4 != chunk.getInt("zPos"))) continue;
+            if (x >> 4 != chunkX || z >> 4 != chunkZ) continue;
             if (zones.zoneAt(dimension, x, y, z).isEmpty()) continue;
 
             // an empty shulker box is saved without Items; Items of another type is damage, not emptiness

@@ -12,8 +12,13 @@ public final class RequestGate<T> {
         this.gapMillis = gapMillis;
     }
 
-    public Optional<T> offer(T request, long now) {
+    /** Leaves the request waiting for {@link #poll}, instead of any earlier one. */
+    public void hold(T request) {
         waiting = request;
+    }
+
+    public Optional<T> offer(T request, long now) {
+        hold(request);
         return poll(now);
     }
 

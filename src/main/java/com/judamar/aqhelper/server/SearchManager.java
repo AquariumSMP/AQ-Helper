@@ -41,6 +41,8 @@ public final class SearchManager {
     public static final long BUDGET_NANOS = 900_000;
     public static final long REQUEST_GAP_MILLIS = 1000;
     public static final int SEND_INTERVAL = 20;
+    /** How long the reader keeps its index after the last search ends. */
+    public static final int PAUSE_TICKS = 1200;
     private static final int MOVE_BLOCKS = 16;
 
     /** One search and what its last build saw. Replaced, never reused, so a late build is recognized. */
@@ -49,6 +51,7 @@ public final class SearchManager {
         final List<String> ids;
         @Nullable ResultPacket sent;
         boolean built;
+        boolean failureLogged;
         boolean trimmed;
         int indexVersion;
         int progressVersion;
@@ -80,11 +83,14 @@ public final class SearchManager {
     private final LongSupplier millis;
     private final TickBudget budget = new TickBudget(BUDGET_NANOS, System::nanoTime);
     private final Map<UUID, Client> clients = new HashMap<>();
-    /** Players with a request behind the gate. */
-    private final Set<UUID> waiting = new HashSet<>();
+    /** Players with a request behind the gate, the oldest first. */
+    private final Set<UUID> waiting = new LinkedHashSet<>();
     /** Players with a search, the longest without a build first. */
     private final LinkedHashSet<UUID> searching = new LinkedHashSet<>();
     private int ticks;
+    /** No searches: the reader is not ticked, but it stays active so that it keeps noting changes. */
+    private boolean paused;
+    private int pausedTicks;
 
     public SearchManager(MinecraftServer server, StorageReader reader, Supplier<ZoneSet> zones,
             Function<UUID, ServerPlayerEntity> players, LongSupplier millis) {
@@ -99,14 +105,8 @@ public final class SearchManager {
         UUID id = player.getUuid();
         // the player may have left while the packet was queued
         if (players.apply(id) == null) return;
-        Client client = clients.computeIfAbsent(id, k -> new Client());
-        Optional<SearchPacket> accepted = client.gate.offer(packet, millis.getAsLong());
-        if (accepted.isPresent()) {
-            waiting.remove(id);
-            begin(id, client, accepted.get());
-        } else {
-            waiting.add(id);
-        }
+        clients.computeIfAbsent(id, k -> new Client()).gate.hold(packet);
+        waiting.add(id);
     }
 
     public void stop(UUID id) {
@@ -115,7 +115,10 @@ public final class SearchManager {
         client.gate.cancel();
         client.search = null;
         waiting.remove(id);
-        if (searching.remove(id) && searching.isEmpty()) reader.stop();
+        if (searching.remove(id) && searching.isEmpty()) {
+            paused = true;
+            pausedTicks = 0;
+        }
     }
 
     public void disconnect(UUID id) {
@@ -124,11 +127,16 @@ public final class SearchManager {
     }
 
     public void zonesChanged() {
-        if (searching.isEmpty()) return;
+        if (searching.isEmpty()) {
+            // what was read belongs to the old zones
+            if (paused) dropReader();
+            return;
+        }
         for (UUID id : searching) {
             Client client = clients.get(id);
             Search search = new Search(client.search.searchId, client.search.ids);
             search.sent = client.search.sent;
+            search.failureLogged = client.search.failureLogged;
             client.search = search;
         }
         reader.stop();
@@ -136,25 +144,40 @@ public final class SearchManager {
         searching.stream().map(players).filter(Objects::nonNull).findFirst().ifPresent(this::startReader);
     }
 
+    /** Everything a search costs on the server thread comes out of one budget; the reader gets the rest. */
     public void tick() {
-        if (searching.isEmpty() && waiting.isEmpty()) return;
-        ticks++;
-        for (UUID id : List.copyOf(waiting)) {
-            Client client = clients.get(id);
-            client.gate.poll(millis.getAsLong()).ifPresent(packet -> {
-                waiting.remove(id);
-                begin(id, client, packet);
-            });
-        }
-        if (searching.isEmpty()) return;
+        if (searching.isEmpty() && waiting.isEmpty() && !paused) return;
         budget.start();
-        reader.tick(budget);
-        buildOne();
+        ticks++;
+        beginOne();
+        if (!searching.isEmpty()) buildOne();
+        if (!searching.isEmpty()) {
+            reader.tick(budget);
+        } else if (paused && ++pausedTicks >= PAUSE_TICKS) {
+            dropReader();
+        }
     }
 
     public Optional<ResultPacket> lastSent(UUID id) {
         Client client = clients.get(id);
         return client == null || client.search == null ? Optional.empty() : Optional.ofNullable(client.search.sent);
+    }
+
+    private void beginOne() {
+        for (UUID id : waiting) {
+            Client client = clients.get(id);
+            Optional<SearchPacket> packet = client.gate.poll(millis.getAsLong());
+            if (packet.isPresent()) {
+                waiting.remove(id);
+                begin(id, client, packet.get());
+                return;
+            }
+        }
+    }
+
+    private void dropReader() {
+        reader.stop();
+        paused = false;
     }
 
     private void begin(UUID id, Client client, SearchPacket packet) {
@@ -172,6 +195,8 @@ public final class SearchManager {
         client.search = new Search(packet.searchId(),
                 items.stream().map(item -> Registries.ITEM.getId(item).toString()).toList());
         searching.add(id);
+        paused = false;
+        // on a paused reader this resumes it, with its index
         startReader(player);
     }
 
@@ -188,6 +213,8 @@ public final class SearchManager {
                 continue;
             }
             Client client = clients.get(id);
+            // starting the reader may have used up this tick: the copy of the index waits for the next
+            if (!budget.hasTime()) break;
             if (client.building || ticks - client.lastBuildTick < SEND_INTERVAL || !changed(client.search, player)) {
                 continue;
             }
@@ -241,7 +268,7 @@ public final class SearchManager {
         }, Util.getMainWorkerExecutor()).whenComplete((built, error) -> server.execute(() -> {
             client.building = false;
             if (error != null) {
-                AqHelperMod.LOGGER.error("AQ-Helper: building results failed", error);
+                failed(search, error);
                 return;
             }
             // the search was stopped or replaced meanwhile
@@ -249,9 +276,22 @@ public final class SearchManager {
             search.trimmed = built.result().trimmed();
             ServerPlayerEntity target = players.apply(id);
             if (built.packet() == null || target == null) return;
+            try {
+                ServerPlayNetworking.send(target, Protocol.RESULTS, built.packet());
+            } catch (RuntimeException e) {
+                // not remembered as sent: the next change tries again
+                failed(search, e);
+                return;
+            }
             search.sent = built.result();
-            ServerPlayNetworking.send(target, Protocol.RESULTS, built.packet());
         }));
+    }
+
+    /** Once per search: a result that always fails must not fill the log. */
+    private static void failed(Search search, Throwable error) {
+        if (search.failureLogged) return;
+        search.failureLogged = true;
+        AqHelperMod.LOGGER.error("AQ-Helper: sending results failed", error);
     }
 
     private static String dimension(ServerPlayerEntity player) {

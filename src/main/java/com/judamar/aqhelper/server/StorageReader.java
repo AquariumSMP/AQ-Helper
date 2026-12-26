@@ -371,7 +371,7 @@ public final class StorageReader {
         world.getChunkManager().threadedAnvilChunkStorage.getNbt(new ChunkPos(chunk.x(), chunk.z()))
                 // the map is built here too, off the server thread, so that applying it is a constant-time swap
                 .thenApplyAsync((Optional<NbtCompound> nbt) -> (nbt.isPresent()
-                        ? ChunkNbtReader.read(chunk.dimension(), nbt.get(), zoneSet)
+                        ? ChunkNbtReader.read(chunk.dimension(), chunk.x(), chunk.z(), nbt.get(), zoneSet)
                         // never saved: there is nothing in it
                         : Optional.of(List.<ContainerRecord>of()))
                         .map(ContainerIndex::chunkMap), Util.getMainWorkerExecutor())

@@ -9,6 +9,7 @@ import com.judamar.aqhelper.common.model.ZoneSet;
 import com.judamar.aqhelper.common.model.ZoneType;
 import com.judamar.aqhelper.common.net.ResultPacket;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -53,13 +54,14 @@ public final class ResultsBuilder {
 
         Map<Long, Box> boxes = new HashMap<>();
         for (ContainerRecord record : records) {
-            if (record.items().keySet().stream().noneMatch(wanted::containsKey)) continue;
+            if (Collections.disjoint(record.items().keySet(), wanted.keySet())) continue;
             ContainerKey key = record.key();
             Optional<Zone> zone = zones.zoneAt(key.dimension(), BlockPos.unpackLongX(key.pos()),
                     BlockPos.unpackLongY(key.pos()), BlockPos.unpackLongZ(key.pos()));
             if (zone.isEmpty()) continue;
             boolean inHall = zone.get().type() == ZoneType.HALL;
             int hallIndex = inHall ? hallNames.indexOf(zone.get().name()) : -1;
+            ContainerKey anchor = inHall ? new ContainerKey(key.dimension(), record.anchor()) : null;
             Box box = null;
             if (key.dimension().equals(dimension)) {
                 box = boxes.computeIfAbsent(record.anchor(), a -> new Box());
@@ -73,7 +75,7 @@ public final class ResultsBuilder {
                 if (inHall) {
                     sum.hallLoose += count.loose();
                     sum.hallNested += count.nested();
-                    sum.hallContainers.add(new ContainerKey(key.dimension(), record.anchor()));
+                    sum.hallContainers.add(anchor);
                     sum.halls.add(hallIndex);
                 } else {
                     sum.bulk += count.total();

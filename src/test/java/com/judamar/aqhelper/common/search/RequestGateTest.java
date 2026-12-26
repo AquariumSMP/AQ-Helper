@@ -17,6 +17,13 @@ class RequestGateTest {
         assertEquals(Optional.empty(), g.poll(5000));
     }
 
+    @Test void aHeldRequestWaitsForPoll() {
+        g.hold("a");
+        g.hold("b");
+        assertEquals(Optional.of("b"), g.poll(0));
+        assertEquals(Optional.empty(), g.poll(5000));
+    }
+
     @Test void cancelDropsTheWaitingRequest() {
         g.offer("a", 0);
         g.offer("b", 300);
