@@ -2,6 +2,6 @@
   "required": true,
   "package": "com.judamar.aqhelper.mixin",
   "compatibilityLevel": "JAVA_17",
-  "mixins": ["BlockEntityMixin", "LootableContainerInvoker", "WorldChunkMixin"],
+  "mixins": ["BlockEntityMixin", "ChunkAccessor", "ChunkStorageAccessor", "LootableContainerInvoker", "WorldChunkMixin"],
   "injectors": { "defaultRequire": 1 }
 }

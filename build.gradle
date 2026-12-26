@@ -63,3 +63,6 @@ loom {
 
 // Client and dedicated server in the same run dir rewrite each other's .fabric/processedMods.
 loom { runs { server { runDir 'run-server' }; client { runDir 'run-client' } } }
+
+// a leftover world could make the disk tests pass on data from an earlier run
+tasks.matching { it.name == 'runGametest' }.configureEach { doFirst { delete layout.buildDirectory.dir('gametest/world') } }

@@ -11,9 +11,12 @@ import com.judamar.aqhelper.common.index.ReadProgress;
 import com.judamar.aqhelper.common.index.TickBudget;
 import com.judamar.aqhelper.common.model.ChunkKey;
 import com.judamar.aqhelper.common.model.ZoneSet;
+import com.judamar.aqhelper.mixin.ChunkAccessor;
+import com.judamar.aqhelper.mixin.ChunkStorageAccessor;
 import com.judamar.aqhelper.mixin.LootableContainerInvoker;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -36,6 +39,7 @@ import net.minecraft.nbt.NbtCompound;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
+import net.minecraft.server.world.ChunkHolder;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.Identifier;
@@ -61,6 +65,9 @@ public final class StorageReader {
     private record DiskResult(int session, ChunkKey chunk, int request,
             Optional<List<ContainerRecord>> records, @Nullable Throwable error) {}
 
+    /** The dimension id is kept so that markDirty, outside the budget, never builds it. */
+    private record ZoneChunks(String dimension, LongOpenHashSet chunks) {}
+
     private final MinecraftServer server;
     private final ContainerIndex index = new ContainerIndex();
     private ReadProgress progress = new ReadProgress(Map.of());
@@ -69,12 +76,12 @@ public final class StorageReader {
     private int ticks;
     private int diskReads;
 
-    private final Map<RegistryKey<World>, LongOpenHashSet> zoneChunks = new HashMap<>();
+    private final Map<RegistryKey<World>, ZoneChunks> zoneChunks = new HashMap<>();
     /** Chunks waiting to be sorted into loaded or on disk. */
     private LinkedHashSet<ChunkKey> pending = new LinkedHashSet<>();
     private LinkedHashSet<ChunkKey> diskQueue = new LinkedHashSet<>();
     /** Containers still to read of each loaded chunk. */
-    private final Map<ChunkKey, LinkedHashSet<BlockPos>> live = new LinkedHashMap<>();
+    private final Map<ChunkKey, ArrayDeque<BlockPos>> live = new LinkedHashMap<>();
     private final LinkedHashSet<ContainerKey> dirty = new LinkedHashSet<>();
     private final LinkedHashSet<ContainerKey> dirtyQueue = new LinkedHashSet<>();
     /** Latest request of each chunk; an older disk result is stale. */
@@ -108,8 +115,9 @@ public final class StorageReader {
         for (ChunkKey chunk : zones.chunks().keySet()) {
             Identifier id = Identifier.tryParse(chunk.dimension());
             if (id == null) continue;
-            zoneChunks.computeIfAbsent(RegistryKey.of(RegistryKeys.WORLD, id), k -> new LongOpenHashSet())
-                    .add(ChunkPos.toLong(chunk.x(), chunk.z()));
+            zoneChunks.computeIfAbsent(RegistryKey.of(RegistryKeys.WORLD, id),
+                            k -> new ZoneChunks(chunk.dimension(), new LongOpenHashSet()))
+                    .chunks().add(ChunkPos.toLong(chunk.x(), chunk.z()));
         }
         pending = sorted(zones.chunks().keySet(), nearest);
         active = this;
@@ -153,6 +161,18 @@ public final class StorageReader {
         if (server.isOnThread()) mark(world, pos);
     }
 
+    /**
+     * The chunk if it is in memory, accessible or not; never loads it. getWorldChunk would give null for
+     * a chunk that is still there but no longer accessible, and its saved data is old.
+     */
+    public static @Nullable WorldChunk inMemory(ServerWorld world, int x, int z) {
+        ChunkStorageAccessor storage = (ChunkStorageAccessor) world.getChunkManager().threadedAnvilChunkStorage;
+        long pos = ChunkPos.toLong(x, z);
+        ChunkHolder holder = storage.aqhelper$getCurrentChunkHolder(pos);
+        if (holder == null) holder = storage.aqhelper$getChunksToUnload().get(pos);
+        return holder != null && holder.getCurrentChunk() instanceof WorldChunk chunk ? chunk : null;
+    }
+
     void chunkLoaded(ServerWorld world, ChunkPos pos) {
         ChunkKey chunk = zoneChunk(world, pos);
         if (chunk == null || progress.get(chunk) == ReadProgress.State.READ) return;
@@ -194,15 +214,15 @@ public final class StorageReader {
     }
 
     private @Nullable ChunkKey zoneChunk(ServerWorld world, ChunkPos pos) {
-        LongOpenHashSet chunks = zoneChunks.get(world.getRegistryKey());
-        if (chunks == null || !chunks.contains(pos.toLong())) return null;
-        return new ChunkKey(dimensionOf(world), pos.x, pos.z);
+        ZoneChunks zone = zoneChunks.get(world.getRegistryKey());
+        if (zone == null || !zone.chunks().contains(pos.toLong())) return null;
+        return new ChunkKey(zone.dimension(), pos.x, pos.z);
     }
 
     private void mark(ServerWorld world, BlockPos pos) {
-        LongOpenHashSet chunks = zoneChunks.get(world.getRegistryKey());
-        if (chunks != null && chunks.contains(ChunkPos.toLong(pos.getX() >> 4, pos.getZ() >> 4))) {
-            dirty.add(new ContainerKey(dimensionOf(world), pos.asLong()));
+        ZoneChunks zone = zoneChunks.get(world.getRegistryKey());
+        if (zone != null && zone.chunks().contains(ChunkPos.toLong(pos.getX() >> 4, pos.getZ() >> 4))) {
+            dirty.add(new ContainerKey(zone.dimension(), pos.asLong()));
         }
     }
 
@@ -225,10 +245,10 @@ public final class StorageReader {
     private void classify(ChunkKey chunk) {
         ServerWorld world = world(chunk.dimension());
         if (world == null) {
-            unreadable(chunk, "the dimension does not exist");
+            unreadable(chunk, "the dimension does not exist", null);
             return;
         }
-        WorldChunk loaded = world.getChunkManager().getWorldChunk(chunk.x(), chunk.z());
+        WorldChunk loaded = inMemory(world, chunk.x(), chunk.z());
         if (loaded == null) {
             diskQueue.add(chunk);
             return;
@@ -236,13 +256,15 @@ public final class StorageReader {
         diskQueue.remove(chunk);
         fromDisk.remove(chunk);
         requests.merge(chunk, 1, Integer::sum);
-        LinkedHashSet<BlockPos> positions = new LinkedHashSet<>();
-        for (BlockPos pos : loaded.getBlockEntityPositions()) {
-            if (zones.zoneAt(chunk.dimension(), pos.getX(), pos.getY(), pos.getZ()).isPresent()) positions.add(pos);
-        }
+        // only references are copied: the zone filter and the reading are done one container per step
+        Map<BlockPos, BlockEntity> entities = loaded.getBlockEntities();
+        Map<BlockPos, NbtCompound> unbuilt = ((ChunkAccessor) loaded).aqhelper$getBlockEntityNbts();
+        ArrayDeque<BlockPos> positions = new ArrayDeque<>(entities.keySet());
+        positions.addAll(unbuilt.keySet());
         // what was indexed before and is gone now gets removed by its read
         for (ContainerKey key : index.keys(chunk)) {
-            positions.add(BlockPos.fromLong(key.pos()));
+            BlockPos pos = BlockPos.fromLong(key.pos());
+            if (!entities.containsKey(pos) && !unbuilt.containsKey(pos)) positions.add(pos);
         }
         if (positions.isEmpty()) {
             progress.set(chunk, ReadProgress.State.READ);
@@ -252,16 +274,16 @@ public final class StorageReader {
     }
 
     private void readNextLive() {
-        Map.Entry<ChunkKey, LinkedHashSet<BlockPos>> entry = live.entrySet().iterator().next();
+        Map.Entry<ChunkKey, ArrayDeque<BlockPos>> entry = live.entrySet().iterator().next();
         ChunkKey chunk = entry.getKey();
         ServerWorld world = world(chunk.dimension());
-        WorldChunk loaded = world.getChunkManager().getWorldChunk(chunk.x(), chunk.z());
+        WorldChunk loaded = inMemory(world, chunk.x(), chunk.z());
         if (loaded == null) {
             live.remove(chunk);
             diskQueue.add(chunk);
             return;
         }
-        BlockPos pos = removeFirst(entry.getValue());
+        BlockPos pos = entry.getValue().poll();
         read(new ContainerKey(chunk.dimension(), pos.asLong()), loaded);
         if (entry.getValue().isEmpty()) {
             live.remove(chunk);
@@ -272,7 +294,7 @@ public final class StorageReader {
     private void reread(ContainerKey key) {
         BlockPos pos = BlockPos.fromLong(key.pos());
         ChunkKey chunk = new ChunkKey(key.dimension(), pos.getX() >> 4, pos.getZ() >> 4);
-        WorldChunk loaded = world(key.dimension()).getChunkManager().getWorldChunk(chunk.x(), chunk.z());
+        WorldChunk loaded = inMemory(world(key.dimension()), chunk.x(), chunk.z());
         if (loaded == null) {
             diskQueue.add(chunk);
         } else {
@@ -282,10 +304,11 @@ public final class StorageReader {
 
     private void read(ContainerKey key, WorldChunk chunk) {
         BlockPos pos = BlockPos.fromLong(key.pos());
+        // outside the zones nothing is ever indexed
+        if (zones.zoneAt(key.dimension(), pos.getX(), pos.getY(), pos.getZ()).isEmpty()) return;
         ContainerRecord old = index.get(key);
         BlockEntity entity = chunk.getBlockEntity(pos);
-        if (entity == null || !isContainer(entity)
-                || zones.zoneAt(key.dimension(), pos.getX(), pos.getY(), pos.getZ()).isEmpty()) {
+        if (entity == null || !isContainer(entity)) {
             index.remove(key);
             // the other half of a broken chest, even of an empty one, is not marked dirty by the game
             for (BlockPos side : List.of(pos.west(), pos.east(), pos.north(), pos.south())) {
@@ -333,7 +356,7 @@ public final class StorageReader {
     private void readFromDisk(ChunkKey chunk) {
         ServerWorld world = world(chunk.dimension());
         if (world == null) {
-            unreadable(chunk, "the dimension does not exist");
+            unreadable(chunk, "the dimension does not exist", null);
             return;
         }
         int request = requests.merge(chunk, 1, Integer::sum);
@@ -341,6 +364,8 @@ public final class StorageReader {
         ZoneSet zoneSet = zones;
         ConcurrentLinkedQueue<DiskResult> queue = results;
         diskReads++;
+        // from now on an unload must read again, even before this result arrives
+        fromDisk.add(chunk);
         world.getChunkManager().threadedAnvilChunkStorage.getNbt(new ChunkPos(chunk.x(), chunk.z()))
                 .thenApplyAsync((Optional<NbtCompound> nbt) -> nbt.isPresent()
                         ? ChunkNbtReader.read(chunk.dimension(), nbt.get(), zoneSet)
@@ -355,30 +380,25 @@ public final class StorageReader {
         diskReads--;
         ChunkKey chunk = result.chunk();
         if (result.request() != requests.get(chunk)) return;
-        if (world(chunk.dimension()).getChunkManager().getWorldChunk(chunk.x(), chunk.z()) != null) {
+        if (inMemory(world(chunk.dimension()), chunk.x(), chunk.z()) != null) {
             pending.add(chunk);
         } else if (result.records().isEmpty()) {
-            unreadable(chunk, result.error() == null ? "unsupported chunk format" : result.error().toString());
+            unreadable(chunk, result.error() == null ? "unsupported chunk format" : "reading it failed", result.error());
         } else {
             index.replaceChunk(chunk, result.records().get());
             progress.set(chunk, ReadProgress.State.READ);
-            fromDisk.add(chunk);
         }
     }
 
-    private void unreadable(ChunkKey chunk, String reason) {
+    private void unreadable(ChunkKey chunk, String reason, @Nullable Throwable error) {
         index.replaceChunk(chunk, List.of());
         progress.set(chunk, ReadProgress.State.UNREADABLE);
-        if (warned.add(chunk)) AqHelperMod.LOGGER.warn("AQ-Helper: cannot read {}: {}", chunk, reason);
+        if (warned.add(chunk)) AqHelperMod.LOGGER.warn("AQ-Helper: cannot read {}: {}", chunk, reason, error);
     }
 
     private @Nullable ServerWorld world(String dimension) {
         Identifier id = Identifier.tryParse(dimension);
         return id == null ? null : server.getWorld(RegistryKey.of(RegistryKeys.WORLD, id));
-    }
-
-    private static String dimensionOf(ServerWorld world) {
-        return world.getRegistryKey().getValue().toString();
     }
 
     private static boolean isContainer(BlockEntity entity) {

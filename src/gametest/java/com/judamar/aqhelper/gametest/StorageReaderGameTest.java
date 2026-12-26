@@ -186,19 +186,19 @@ public class StorageReaderGameTest implements FabricGameTest {
         TickBudget budget = new TickBudget(900_000, System::nanoTime);
         boolean[] started = {false};
         context.runAtEveryTick(() -> {
+            // here a failed assert fails the test at once instead of being retried
+            if (started[0]) context.assertTrue(StorageReader.inMemory(world, cx, cz) == null, "el lector cargó el chunk");
             budget.start();
             reader.tick(budget);
         });
         succeedWhen(context, () -> {
-            boolean unloaded = world.getChunkManager().getWorldChunk(cx, cz) == null;
+            boolean unloaded = StorageReader.inMemory(world, cx, cz) == null;
             if (!started[0]) {
                 context.assertTrue(unloaded, "el chunk sigue cargado");
                 started[0] = true;
                 BlockPos here = context.getAbsolutePos(BlockPos.ORIGIN);
                 reader.start(zones, dimension, here.getX(), here.getZ());
             }
-            // thrown past the retry loop: loading it even once is a failure
-            if (!unloaded) throw new IllegalStateException("el lector cargó el chunk");
             ContainerRecord a = reader.index().get(new ContainerKey(dimension, left.asLong()));
             ContainerRecord b = reader.index().get(new ContainerKey(dimension, right.asLong()));
             context.assertTrue(a != null && b != null, "aún sin leer");
