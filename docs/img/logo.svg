@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="88" fill="#101C2C"/>
+  <rect x="30" y="30" width="452" height="452" rx="62" fill="none" stroke="#19C3E6" stroke-width="12"/>
+  <g transform="translate(0 -8)">
+  <!-- cofre: tapa, cuerpo y cierre -->
+  <rect x="152" y="172" width="208" height="68" fill="#FFB02E"/>
+  <rect x="152" y="252" width="208" height="104" fill="#E8901A"/>
+  <rect x="236" y="224" width="40" height="56" fill="#FFFFFF"/>
+  <!-- marco de "encontrado", el mismo verde que las cajas del mod -->
+  <path fill="none" stroke="#3DDC84" stroke-width="24" d="M104 188V124H168M344 124H408V188M408 340V404H344M168 404H104V340"/>
+  </g>
+</svg>
