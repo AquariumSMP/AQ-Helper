@@ -20,7 +20,9 @@ import net.minecraft.client.gl.VertexBuffer;
 import net.minecraft.client.render.BufferBuilder;
 import net.minecraft.client.render.GameRenderer;
 import net.minecraft.client.render.LightmapTextureManager;
+import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.render.Tessellator;
+import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.render.VertexFormat;
 import net.minecraft.client.render.VertexFormats;
@@ -49,15 +51,14 @@ public final class BoxRenderer {
     private static final int LABEL_PERIOD = 10;
     private static final float TEXT_SCALE = 0.025f;
     private static final int LINE = 10;
-    private static final int BACKGROUND = 0x40000000;
+    private static final int BACKGROUND_ALPHA = 0x40;
 
     private record Line(String text, float x, int color) {}
 
-    private record LabelView(double x, double y, double z, List<Line> lines) {}
+    private record LabelView(double x, double y, double z, float halfWidth, List<Line> lines) {}
 
     private static final PerfLog PERF = new PerfLog("boxes");
-    private static final VertexConsumerProvider.Immediate TEXT =
-            VertexConsumerProvider.immediate(new BufferBuilder(1536));
+    private static final LabelBuffer TEXT = new LabelBuffer();
 
     private static VertexBuffer faces;
     private static VertexBuffer edges;
@@ -169,7 +170,9 @@ public final class BoxRenderer {
             if (all.size() > LABEL_LINES) {
                 lines.add(line(font, Text.translatable(Msg.HUD_MORE, all.size() - LABEL_LINES).getString(), WHITE));
             }
-            next.add(new LabelView(entry.top().x, entry.top().y, entry.top().z, lines));
+            float halfWidth = 0;
+            for (Line line : lines) halfWidth = Math.max(halfWidth, -line.x());
+            next.add(new LabelView(entry.top().x, entry.top().y, entry.top().z, halfWidth, lines));
         }
         labels = next;
     }
@@ -234,22 +237,69 @@ public final class BoxRenderer {
     private static void drawLabels(WorldRenderContext context, Vec3d camera, Matrix4f world) {
         if (labels.isEmpty()) return;
         TextRenderer font = MinecraftClient.getInstance().textRenderer;
+        List<Matrix4f> matrices = new ArrayList<>(labels.size());
+        for (LabelView label : labels) {
+            matrices.add(new Matrix4f(world)
+                    .translate((float) (label.x() - camera.x), (float) (label.y() - camera.y),
+                            (float) (label.z() - camera.z))
+                    .rotate(context.camera().getRotation())
+                    .scale(-TEXT_SCALE, -TEXT_SCALE, TEXT_SCALE));
+        }
         try {
-            for (LabelView label : labels) {
-                Matrix4f matrix = new Matrix4f(world)
-                        .translate((float) (label.x() - camera.x), (float) (label.y() - camera.y),
-                                (float) (label.z() - camera.z))
-                        .rotate(context.camera().getRotation())
-                        .scale(-TEXT_SCALE, -TEXT_SCALE, TEXT_SCALE);
-                int y = -LINE * label.lines().size();
-                for (Line line : label.lines()) {
-                    font.draw(line.text(), line.x(), y, line.color(), false, matrix, TEXT,
-                            TextRenderer.TextLayerType.SEE_THROUGH, BACKGROUND, LightmapTextureManager.MAX_LIGHT_COORDINATE);
+            // every background is flushed before any glyph: sorted together, some glyphs end up underneath
+            VertexConsumer quads = TEXT.getBuffer(RenderLayer.getTextBackgroundSeeThrough());
+            for (int i = 0; i < labels.size(); i++) {
+                LabelView label = labels.get(i);
+                float x = label.halfWidth() + 1;
+                float top = -LINE * label.lines().size() - 1;
+                corner(quads, matrices.get(i), -x, -1);
+                corner(quads, matrices.get(i), x, -1);
+                corner(quads, matrices.get(i), x, top);
+                corner(quads, matrices.get(i), -x, top);
+            }
+            TEXT.end();
+            for (int i = 0; i < labels.size(); i++) {
+                int y = -LINE * labels.get(i).lines().size();
+                for (Line line : labels.get(i).lines()) {
+                    font.draw(line.text(), line.x(), y, line.color(), false, matrices.get(i), TEXT,
+                            TextRenderer.TextLayerType.SEE_THROUGH, 0, LightmapTextureManager.MAX_LIGHT_COORDINATE);
                     y += LINE;
                 }
             }
         } finally {
-            TEXT.draw();
+            TEXT.end();
+        }
+    }
+
+    private static void corner(VertexConsumer quads, Matrix4f matrix, float x, float y) {
+        quads.vertex(matrix, x, y, 0).color(0, 0, 0, BACKGROUND_ALPHA)
+                .light(LightmapTextureManager.MAX_LIGHT_COORDINATE).next();
+    }
+
+    // not an Immediate: Accelerated Rendering hooks those and would draw the labels late, in the hand pass
+    private static final class LabelBuffer implements VertexConsumerProvider {
+        private final BufferBuilder builder = new BufferBuilder(1536);
+        private RenderLayer layer;
+
+        @Override
+        public VertexConsumer getBuffer(RenderLayer next) {
+            if (next != layer) {
+                end();
+                builder.begin(next.getDrawMode(), next.getVertexFormat());
+                layer = next;
+            }
+            return builder;
+        }
+
+        void end() {
+            if (layer == null) return;
+            try {
+                layer.draw(builder, RenderSystem.getVertexSorting());
+            } finally {
+                // a failed draw must not leave the builder open for the next frame
+                if (builder.isBuilding()) builder.end().release();
+                layer = null;
+            }
         }
     }
 }

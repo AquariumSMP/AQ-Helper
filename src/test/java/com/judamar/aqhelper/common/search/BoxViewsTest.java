@@ -48,6 +48,14 @@ class BoxViewsTest {
     }
 
     @Test
+    void aCompletedMaterialNeitherLabelsNorColoursTheBox() {
+        progress.recordContainer(Map.of(), Map.of(STONE, 20L));
+        var views = BoxViews.of(progress, result(new ResultPacket.Entry(0, 5, 0), new ResultPacket.Entry(1, 0, 3)));
+        assertFalse(views.get(0).loose());
+        assertEquals(List.of(new Label(LOG, 3, true)), views.get(0).labels());
+    }
+
+    @Test
     void labelsAreSortedByCount() {
         var views = BoxViews.of(progress, result(new ResultPacket.Entry(0, 2, 9), new ResultPacket.Entry(1, 5, 0)));
         assertEquals(List.of(new Label(STONE, 9, true), new Label(LOG, 5, false), new Label(STONE, 2, false)),

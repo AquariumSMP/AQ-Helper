@@ -1,6 +1,6 @@
 package com.judamar.aqhelper.common;
 
-import com.judamar.aqhelper.AqHelperMod;
+import org.slf4j.LoggerFactory;
 
 /** Mean and maximum of a timed section, logged every 200 samples. Run with -Daqhelper.profile=true. */
 public final class PerfLog {
@@ -21,7 +21,7 @@ public final class PerfLog {
         total += nanos;
         max = Math.max(max, nanos);
         if (++count < SAMPLES) return;
-        AqHelperMod.LOGGER.info("AQ-Helper perf {}: mean {} us, max {} us", name, total / count / 1000, max / 1000);
+        LoggerFactory.getLogger("aqhelper").info("AQ-Helper perf {}: mean {} us, max {} us", name, total / count / 1000, max / 1000);
         count = 0;
         total = 0;
         max = 0;
