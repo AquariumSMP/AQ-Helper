@@ -54,7 +54,7 @@ public final class ResultsBuilder {
 
         Map<Long, Box> boxes = new HashMap<>();
         for (ContainerRecord record : records) {
-            if (Collections.disjoint(record.items().keySet(), wanted.keySet())) continue;
+            if (Collections.disjoint(wanted.keySet(), record.items().keySet())) continue;
             ContainerKey key = record.key();
             Optional<Zone> zone = zones.zoneAt(key.dimension(), BlockPos.unpackLongX(key.pos()),
                     BlockPos.unpackLongY(key.pos()), BlockPos.unpackLongZ(key.pos()));

@@ -5,6 +5,7 @@ import com.judamar.aqhelper.client.screen.ZonesScreen;
 import com.judamar.aqhelper.common.model.ZoneSet;
 import com.judamar.aqhelper.common.net.Handshake;
 import com.judamar.aqhelper.common.net.Protocol;
+import com.judamar.aqhelper.common.net.ResultPacket;
 import com.judamar.aqhelper.common.net.ServerMode;
 import com.judamar.aqhelper.common.net.ZonePackets;
 import java.util.OptionalInt;
@@ -22,7 +23,10 @@ public class AqHelperClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(Protocol.HANDSHAKE, (client, handler, buf, sender) -> {
             try {
                 ServerMode mode = Handshake.decide(Protocol.VERSION, OptionalInt.of(buf.readVarInt()));
-                client.execute(() -> ClientState.setMode(mode));
+                client.execute(() -> {
+                    ClientState.setMode(mode);
+                    if (mode == ServerMode.SYNCED) ClientSearch.connected(client);
+                });
             } catch (RuntimeException e) {
                 AqHelperMod.LOGGER.warn("AQ-Helper: ignored unreadable handshake packet: {}", e.toString());
             }
@@ -31,9 +35,21 @@ public class AqHelperClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(Protocol.ZONES, (client, handler, buf, sender) -> {
             try {
                 ZoneSet zones = new ZoneSet(ZonePackets.readZones(buf));
-                client.execute(() -> ClientState.setZones(zones));
+                client.execute(() -> {
+                    ClientState.setZones(zones);
+                    ClientSearch.zonesArrived();
+                });
             } catch (RuntimeException e) {
                 AqHelperMod.LOGGER.warn("AQ-Helper: ignored unreadable zones packet: {}", e.toString());
+            }
+        });
+
+        ClientPlayNetworking.registerGlobalReceiver(Protocol.RESULTS, (client, handler, buf, sender) -> {
+            try {
+                ResultPacket results = ResultPacket.read(buf);
+                client.execute(() -> ClientSearch.received(results));
+            } catch (RuntimeException e) {
+                AqHelperMod.LOGGER.warn("AQ-Helper: ignored unreadable results packet: {}", e.toString());
             }
         });
 
@@ -52,6 +68,9 @@ public class AqHelperClient implements ClientModInitializer {
 
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
             ClientState.setMode(ServerMode.PENDING);
+            // a server without the mod sends no zones to replace the previous ones
+            ClientState.setZones(ZoneSet.EMPTY);
+            ClientSearch.reset();
             if (ClientPlayNetworking.canSend(Protocol.HANDSHAKE)) {
                 ClientPlayNetworking.send(Protocol.HANDSHAKE, PacketByteBufs.create());
             } else {
@@ -61,7 +80,10 @@ public class AqHelperClient implements ClientModInitializer {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             ClientState.setMode(ServerMode.PENDING);
             // queued behind any zones packet still waiting for the client thread
-            client.execute(() -> ClientState.setZones(ZoneSet.EMPTY));
+            client.execute(() -> {
+                ClientState.setZones(ZoneSet.EMPTY);
+                ClientSearch.reset();
+            });
         });
     }
 }

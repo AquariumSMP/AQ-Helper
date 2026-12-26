@@ -1,0 +1,76 @@
+package com.judamar.aqhelper.common.search;
+
+import static com.judamar.aqhelper.common.search.SearchProgress.fromList;
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.google.gson.JsonParser;
+import com.judamar.aqhelper.common.search.SearchProgress.ListEntry;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class SearchProgressTest {
+    private static final String STONE = "minecraft:stone";
+    private static final String DIRT = "minecraft:dirt";
+
+    @Test
+    void neededFollowsTheFormula() {
+        var p = fromList("casa", List.of(new ListEntry(STONE, 100, 40)), 3, Map.of(STONE, 10L));
+        assertEquals(230, p.remaining(STONE));
+    }
+
+    @Test
+    void repeatedIdsAddUpBeforeSubtractingCarried() {
+        var p = fromList("casa", List.of(new ListEntry(STONE, 10, 10), new ListEntry(STONE, 20, 20)), 1,
+                Map.of(STONE, 5L));
+        assertEquals(25, p.remaining(STONE));
+        assertEquals(List.of(STONE), p.ids());
+    }
+
+    @Test
+    void coveredMaterialsAreLeftOut() {
+        var p = fromList("casa", List.of(new ListEntry(STONE, 10, 10)), 1, Map.of(STONE, 10L));
+        assertTrue(p.ids().isEmpty());
+    }
+
+    @Test
+    void keepsThe512Largest() {
+        List<ListEntry> entries = new ArrayList<>();
+        for (int i = 1; i <= 600; i++) entries.add(new ListEntry("minecraft:i" + i, i, i));
+        var p = fromList("casa", entries, 1, Map.of());
+        assertEquals(512, p.ids().size());
+        assertTrue(p.truncated());
+        assertEquals("minecraft:i600", p.ids().get(0));
+    }
+
+    @Test
+    void takingAndReturning() {
+        var p = fromList("casa", List.of(new ListEntry(STONE, 3456, 3456)), 1, Map.of());
+        assertTrue(p.recordContainer(Map.of(), Map.of(STONE, 64L)));
+        assertEquals(3392, p.remaining(STONE));
+        p.recordContainer(Map.of(), Map.of(STONE, 64L));
+        assertEquals(3328, p.remaining(STONE)); // the first trip was left at the build site
+        p.recordContainer(Map.of(STONE, 64L), Map.of());
+        assertEquals(3392, p.remaining(STONE));
+    }
+
+    @Test
+    void otherItemsDoNotCount() {
+        var p = fromList("casa", List.of(new ListEntry(STONE, 10, 10)), 1, Map.of());
+        assertFalse(p.recordContainer(Map.of(), Map.of(DIRT, 64L)));
+    }
+
+    @Test
+    void jsonRoundTripKeepsProgressAndOrder() {
+        var p = fromList("casa", List.of(new ListEntry(DIRT, 5, 5), new ListEntry(STONE, 100, 100)), 1, Map.of());
+        p.recordContainer(Map.of(), Map.of(STONE, 30L));
+        p.setRendering(true);
+        var back = SearchProgress.fromJson(JsonParser.parseString(p.toJson().toString()).getAsJsonObject());
+        assertEquals("casa", back.name());
+        assertEquals(List.of(STONE, DIRT), back.ids());
+        assertEquals(70, back.remaining(STONE));
+        assertTrue(back.rendering());
+        assertFalse(back.truncated());
+    }
+}

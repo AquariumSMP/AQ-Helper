@@ -132,18 +132,27 @@ public class SearchManagerGameTest implements FabricGameTest {
     public void aLateBuildOfAStoppedOrReplacedSearchIsNotSent(TestContext context) {
         Setup setup = new Setup(context);
         List<Integer> received = setup.recordResults();
-        // a build finishes through server.execute, so it cannot land before this method returns
+        // a fast build may land inside tick(); only what arrives after a stop or a replacement counts
         setup.search(1, Items.STONE);
         setup.manager.tick();
         setup.manager.tick();
         setup.manager.stop(setup.id());
-        setup.now += 1000;
-        setup.search(2, Items.STONE);
-        for (int i = 0; i < SearchManager.SEND_INTERVAL + 2; i++) setup.manager.tick();
-        setup.now += 1000;
-        setup.search(3, Items.STONE);
-        setup.manager.tick();
+        received.clear();
+        int[] waited = {0};
         context.createTimedTaskRunner()
+                .createAndAdd(() -> {
+                    // long enough for the worker to finish the stopped build
+                    context.assertTrue(++waited[0] > 2 * SearchManager.SEND_INTERVAL, "esperando");
+                    context.assertTrue(received.isEmpty(), "llegó una búsqueda detenida: " + received);
+                    setup.now += 1000;
+                    setup.search(2, Items.STONE);
+                    setup.manager.tick();
+                    setup.manager.tick();
+                    setup.now += 1000;
+                    setup.search(3, Items.STONE);
+                    received.clear();
+                    setup.manager.tick();
+                })
                 .createAndAdd(() -> {
                     context.assertTrue(received.contains(3), "sin resultados: " + received);
                     context.assertTrue(received.stream().allMatch(id -> id == 3), "llegó una búsqueda vieja: " + received);

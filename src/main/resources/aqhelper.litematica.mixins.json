@@ -1,0 +1,8 @@
+{
+  "required": false,
+  "package": "com.judamar.aqhelper.client.litematica.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "plugin": "com.judamar.aqhelper.client.litematica.LitematicaMixinPlugin",
+  "client": ["GuiBaseAccessor", "GuiMaterialListMixin"],
+  "injectors": { "defaultRequire": 0 }
+}
