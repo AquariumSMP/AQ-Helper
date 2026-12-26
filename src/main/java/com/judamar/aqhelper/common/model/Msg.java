@@ -43,6 +43,7 @@ public final class Msg {
     public static final String HUD_NONE = "aqhelper.hud.none";
     public static final String HUD_READING = "aqhelper.hud.reading";
     public static final String HUD_UNREADABLE = "aqhelper.hud.unreadable";
+    public static final String HUD_UNREAD = "aqhelper.hud.unread";
     public static final String HUD_TITLE = "aqhelper.hud.title";
     public static final String HUD_PROGRESS = "aqhelper.hud.progress";
     public static final String HUD_TRIMMED = "aqhelper.hud.trimmed";

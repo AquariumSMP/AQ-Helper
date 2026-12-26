@@ -96,6 +96,8 @@ public final class ClientSearch {
             progress = null;
             server = null;
         }
+        // a proxy can change server without a disconnect: the old answer belongs to another list
+        result = null;
         resumePending = progress != null;
         version++;
     }

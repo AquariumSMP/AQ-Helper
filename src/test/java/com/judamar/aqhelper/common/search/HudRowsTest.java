@@ -73,4 +73,26 @@ class HudRowsTest {
         assertEquals(List.of(Msg.HUD_READING, Msg.HUD_READING), rows.stream().map(HudRows.Row::key).toList());
         assertEquals(List.of("hall", 0L), rows.get(0).args());
     }
+
+    private static HudRows.Row only(long hallLoose, long bulk, Progress hallRead, Progress bulkRead) {
+        var totals = List.of(new ResultPacket.Total(hallLoose, 0, bulk, 1, List.of(0)));
+        var result = new ResultPacket(1, "minecraft:overworld", false, hallRead, bulkRead, List.of("Norte"), totals,
+                List.of());
+        return HudRows.build(list(1200, 0), result).get(0);
+    }
+
+    private static void assertRow(String key, List<Object> args, HudRows.Row row) {
+        assertEquals(key, row.key());
+        assertEquals(args, row.args());
+    }
+
+    @Test
+    void eachStateCarriesItsArguments() {
+        assertRow(Msg.HUD_HALL_ONE, List.of("hall"), only(1200, 0, FULL, FULL));
+        assertRow(Msg.HUD_RESTOCK, List.of("hall", 300L, 500L, 500L), only(300, 500, FULL, FULL));
+        assertRow(Msg.HUD_MISSING, List.of("hall", 300L, 900L), only(300, 0, FULL, FULL));
+        assertRow(Msg.HUD_NONE, List.of(), only(0, 0, FULL, FULL));
+        assertRow(Msg.HUD_READING, List.of("hall", 300L), only(300, 500, FULL, new Progress(4, 2, 0)));
+        assertRow(Msg.HUD_UNREAD, List.of(), only(300, 500, new Progress(4, 3, 1), FULL));
+    }
 }

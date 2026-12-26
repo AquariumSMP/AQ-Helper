@@ -39,8 +39,7 @@ public final class HudRows {
                     : total.hallContainers() == 1 ? new Row(id, remaining, Msg.HUD_HALL_ONE, List.of(label))
                     : new Row(id, remaining, Msg.HUD_HALL_MANY, List.of(label, total.hallContainers()));
             case READING -> new Row(id, remaining, Msg.HUD_READING, List.of(label, hall));
-            case UNREADABLE -> new Row(id, remaining, Msg.HUD_UNREADABLE,
-                    List.of(result.hall().unreadable() + result.bulk().unreadable()));
+            case UNREADABLE -> new Row(id, remaining, Msg.HUD_UNREAD, List.of());
             case RESTOCK -> new Row(id, remaining, Msg.HUD_RESTOCK,
                     List.of(label, hall, total.bulk(), status.amount()));
             case MISSING -> hall == 0 ? new Row(id, remaining, Msg.HUD_NONE, List.of())

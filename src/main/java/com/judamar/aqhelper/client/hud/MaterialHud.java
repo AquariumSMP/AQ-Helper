@@ -45,12 +45,17 @@ public final class MaterialHud {
             builtVersion = ClientSearch.version();
             rebuild(client.textRenderer);
         }
-        int top = Math.max(0, (context.getScaledWindowHeight() - height) / 2);
+        // a panel wider than the window shrinks to fit it
+        float scale = Math.min(1f, (float) context.getScaledWindowWidth() / width);
+        int top = Math.max(0, (int) (context.getScaledWindowHeight() / scale - height) / 2);
+        context.getMatrices().push();
+        context.getMatrices().scale(scale, scale, 1);
         context.fill(0, top, width, top + height, BACKGROUND);
         for (int i = 0; i < cells.size(); i++) {
             Cell cell = cells.get(i);
             context.drawText(client.textRenderer, cell.text(), cell.x(), top + cell.y(), cell.color(), true);
         }
+        context.getMatrices().pop();
     }
 
     private static void rebuild(TextRenderer font) {
@@ -66,13 +71,15 @@ public final class MaterialHud {
             int total = result.hall().total() + result.bulk().total();
             int read = result.hall().read() + result.bulk().read();
             if (pending > 0) line(font, text(Msg.HUD_PROGRESS, read * 100 / total));
+            int unreadable = result.hall().unreadable() + result.bulk().unreadable();
+            if (unreadable > 0) line(font, text(Msg.HUD_UNREADABLE, unreadable));
         }
 
         List<HudRows.Row> rows = HudRows.build(progress, result);
         if (rows.isEmpty()) line(font, text(Msg.HUD_DONE));
         List<HudRows.Row> shown = rows.subList(0, Math.min(rows.size(), HudRows.MAX_ROWS));
         List<String> names = shown.stream()
-                .map(row -> Registries.ITEM.get(new Identifier(row.itemId())).getName().getString()).toList();
+                .map(row -> Registries.ITEM.get(new Identifier(row.itemId())).getDefaultStack().getName().getString()).toList();
         int amountX = PAD + names.stream().mapToInt(font::getWidth).max().orElse(0) + GAP;
         int detailX = amountX
                 + shown.stream().mapToInt(row -> font.getWidth(Long.toString(row.remaining()))).max().orElse(0) + GAP;
