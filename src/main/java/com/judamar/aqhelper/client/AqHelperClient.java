@@ -104,6 +104,7 @@ public class AqHelperClient implements ClientModInitializer {
                 ClientState.setZones(ZoneSet.EMPTY);
                 ClientSearch.reset();
                 BoxRenderer.close();
+                MaterialHud.close();
             });
         });
     }

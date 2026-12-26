@@ -1,21 +1,39 @@
 package com.judamar.aqhelper.client.hud;
 
 import com.judamar.aqhelper.client.ClientSearch;
+import com.judamar.aqhelper.common.PerfLog;
 import com.judamar.aqhelper.common.model.Msg;
 import com.judamar.aqhelper.common.net.ResultPacket;
 import com.judamar.aqhelper.common.search.HudRows;
 import com.judamar.aqhelper.common.search.SearchProgress;
+import com.mojang.blaze3d.systems.RenderSystem;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
+import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
+import net.minecraft.client.gl.VertexBuffer;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.render.BufferBuilder;
+import net.minecraft.client.render.LightmapTextureManager;
+import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.VertexConsumer;
+import net.minecraft.client.render.VertexConsumerProvider;
+import net.minecraft.client.world.ClientWorld;
 import net.minecraft.registry.Registries;
+import net.minecraft.resource.ResourceManager;
+import net.minecraft.resource.ResourceType;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
+import org.joml.Matrix4f;
 
-/** The material list on the left edge of the screen. Its text is rebuilt only when the search changes. */
+/** The material list on the left edge of the screen. Its mesh is rebuilt only when what it shows changes. */
 public final class MaterialHud {
     private MaterialHud() {}
 
@@ -28,39 +46,128 @@ public final class MaterialHud {
 
     private record Cell(String text, int x, int y, int color) {}
 
+    private record Mesh(RenderLayer layer, VertexBuffer buffer) {}
+
+    private static final PerfLog PERF = new PerfLog("hud");
+    /** Kept between rebuilds: a BufferBuilder owns native memory. */
+    private static final Map<RenderLayer, BufferBuilder> BUILDERS = new HashMap<>();
+    /** In drawing order: the background first. */
+    private static final List<Mesh> meshes = new ArrayList<>();
     private static final List<Cell> cells = new ArrayList<>();
     private static int width;
     private static int height;
     private static int builtVersion = -1;
+    private static ClientWorld builtWorld;
+    private static boolean builtUnicode;
 
     public static void register() {
         HudRenderCallback.EVENT.register((context, tickDelta) -> render(context));
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (!ClientSearch.rendering() || client.world != builtWorld) close();
+        });
+        // a reload replaces the glyph textures; Fabric applies this after vanilla's listeners, the fonts included
+        ResourceManagerHelper.get(ResourceType.CLIENT_RESOURCES)
+                .registerReloadListener(new SimpleSynchronousResourceReloadListener() {
+                    @Override
+                    public Identifier getFabricId() {
+                        return new Identifier("aqhelper", "material_hud");
+                    }
+
+                    @Override
+                    public void reload(ResourceManager manager) {
+                        close();
+                    }
+                });
+    }
+
+    public static void close() {
+        meshes.forEach(mesh -> mesh.buffer().close());
+        meshes.clear();
+        builtWorld = null;
+        builtVersion = -1;
     }
 
     private static void render(DrawContext context) {
         if (!ClientSearch.rendering()) return;
         MinecraftClient client = MinecraftClient.getInstance();
-        if (client.options.debugEnabled) return;
-        if (builtVersion != ClientSearch.version()) {
-            builtVersion = ClientSearch.version();
-            rebuild(client.textRenderer);
+        // halfway through a reload some textures are already new: nothing is built or drawn until it ends
+        if (client.getOverlay() != null) {
+            close();
+            return;
         }
+        if (client.options.debugEnabled) return;
+        // this option changes the glyphs without a reload
+        boolean unicode = client.options.getForceUnicodeFont().getValue();
+        if (builtVersion != ClientSearch.version() || builtWorld != client.world || builtUnicode != unicode) {
+            close();
+            rebuild(client.textRenderer);
+            upload(client.textRenderer);
+            builtVersion = ClientSearch.version();
+            builtWorld = client.world;
+            builtUnicode = unicode;
+        }
+        // what others have pending goes under the list
+        context.draw();
+        long start = PerfLog.ENABLED ? System.nanoTime() : 0;
         // a panel wider than the window shrinks to fit it
         float scale = Math.min(1f, (float) context.getScaledWindowWidth() / width);
         int top = Math.max(0, (int) (context.getScaledWindowHeight() / scale - height) / 2);
-        context.getMatrices().push();
-        context.getMatrices().scale(scale, scale, 1);
+        Matrix4f matrix = new Matrix4f(RenderSystem.getModelViewMatrix())
+                .mul(context.getMatrices().peek().getPositionMatrix())
+                .scale(scale, scale, 1)
+                .translate(0, top, 0);
+        // the same states DrawContext.draw() flushes with
+        RenderSystem.disableDepthTest();
         try {
-            // one batch: outside it every fill and every text is flushed on its own
-            context.draw(() -> {
-                context.fill(0, top, width, top + height, BACKGROUND);
-                for (int i = 0; i < cells.size(); i++) {
-                    Cell cell = cells.get(i);
-                    context.drawText(client.textRenderer, cell.text(), cell.x(), top + cell.y(), cell.color(), true);
+            for (Mesh mesh : meshes) {
+                mesh.layer().startDrawing();
+                try {
+                    mesh.buffer().bind();
+                    mesh.buffer().draw(matrix, RenderSystem.getProjectionMatrix(), RenderSystem.getShader());
+                } finally {
+                    mesh.layer().endDrawing();
                 }
+            }
+        } finally {
+            VertexBuffer.unbind();
+            RenderSystem.enableDepthTest();
+        }
+        if (PerfLog.ENABLED) PERF.add(System.nanoTime() - start);
+    }
+
+    /** Writes the panel, at 0,0, into one static buffer per render layer. */
+    private static void upload(TextRenderer font) {
+        Map<RenderLayer, BufferBuilder> used = new LinkedHashMap<>();
+        VertexConsumerProvider collect = layer -> used.computeIfAbsent(layer, key -> {
+            BufferBuilder builder = BUILDERS.computeIfAbsent(key, k -> new BufferBuilder(256));
+            builder.begin(key.getDrawMode(), key.getVertexFormat());
+            return builder;
+        });
+        try {
+            VertexConsumer background = collect.getBuffer(RenderLayer.getGui());
+            // the corner order of DrawContext.fill
+            background.vertex(0, 0, 0).color(BACKGROUND).next();
+            background.vertex(0, height, 0).color(BACKGROUND).next();
+            background.vertex(width, height, 0).color(BACKGROUND).next();
+            background.vertex(width, 0, 0).color(BACKGROUND).next();
+            Matrix4f origin = new Matrix4f();
+            for (Cell cell : cells) {
+                font.draw(cell.text(), cell.x(), cell.y(), cell.color(), true, origin, collect,
+                        TextRenderer.TextLayerType.NORMAL, 0, LightmapTextureManager.MAX_LIGHT_COORDINATE,
+                        font.isRightToLeft());
+            }
+            used.forEach((layer, builder) -> {
+                VertexBuffer buffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
+                meshes.add(new Mesh(layer, buffer));
+                buffer.bind();
+                buffer.upload(builder.end());
             });
         } finally {
-            context.getMatrices().pop();
+            VertexBuffer.unbind();
+            // a failed build must not leave a builder open for the next one
+            used.values().forEach(builder -> {
+                if (builder.isBuilding()) builder.end().release();
+            });
         }
     }
 
