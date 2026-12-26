@@ -2,6 +2,7 @@ package com.judamar.aqhelper.client;
 
 import com.judamar.aqhelper.AqHelperMod;
 import com.judamar.aqhelper.client.hud.MaterialHud;
+import com.judamar.aqhelper.client.render.BoxRenderer;
 import com.judamar.aqhelper.client.screen.ZonesScreen;
 import com.judamar.aqhelper.common.model.Msg;
 import com.judamar.aqhelper.common.model.ZoneSet;
@@ -36,6 +37,7 @@ public class AqHelperClient implements ClientModInitializer {
             while (toggle.wasPressed()) pressed = true;
             if (pressed && client.player != null) toggleRendering(client);
         });
+        BoxRenderer.register();
 
         ClientPlayNetworking.registerGlobalReceiver(Protocol.HANDSHAKE, (client, handler, buf, sender) -> {
             try {
@@ -100,6 +102,7 @@ public class AqHelperClient implements ClientModInitializer {
             client.execute(() -> {
                 ClientState.setZones(ZoneSet.EMPTY);
                 ClientSearch.reset();
+                BoxRenderer.close();
             });
         });
     }
