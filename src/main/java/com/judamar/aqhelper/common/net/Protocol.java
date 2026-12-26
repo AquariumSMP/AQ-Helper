@@ -14,6 +14,12 @@ public final class Protocol {
     public static final Identifier ZONE_CREATE = new Identifier("aqhelper", "zone_create");
     /** Client -> server: the zone name. */
     public static final Identifier ZONE_DELETE = new Identifier("aqhelper", "zone_delete");
+    /** Client -> server, see {@link SearchPacket}. */
+    public static final Identifier SEARCH_START = new Identifier("aqhelper", "search_start");
+    /** Client -> server: empty. */
+    public static final Identifier SEARCH_STOP = new Identifier("aqhelper", "search_stop");
+    /** Server -> client, see {@link ResultPacket}. */
+    public static final Identifier RESULTS = new Identifier("aqhelper", "results");
     /** Server -> client: the whole zone list. */
     public static final Identifier ZONES = new Identifier("aqhelper", "zones");
 }

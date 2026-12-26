@@ -1,0 +1,124 @@
+package com.judamar.aqhelper.common.search;
+
+import com.judamar.aqhelper.common.count.ContainerKey;
+import com.judamar.aqhelper.common.count.ContainerRecord;
+import com.judamar.aqhelper.common.count.ItemCount;
+import com.judamar.aqhelper.common.index.Progress;
+import com.judamar.aqhelper.common.model.Zone;
+import com.judamar.aqhelper.common.model.ZoneSet;
+import com.judamar.aqhelper.common.model.ZoneType;
+import com.judamar.aqhelper.common.net.ResultPacket;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import net.minecraft.util.math.BlockPos;
+
+/** Turns the index into the answer of one search. Pure, so it can run on any thread. */
+public final class ResultsBuilder {
+    public static final int MAX_CONTAINERS = 2000;
+    public static final int MAX_ITEMS = 32;
+
+    private ResultsBuilder() {}
+
+    private static final class Sum {
+        long hallLoose;
+        long hallNested;
+        long bulk;
+        final Set<ContainerKey> hallContainers = new HashSet<>();
+        final Set<Integer> halls = new TreeSet<>();
+    }
+
+    private static final class Box {
+        byte span;
+        // idIndex -> {loose, nested}
+        final Map<Integer, long[]> items = new TreeMap<>();
+    }
+
+    public static ResultPacket build(int searchId, List<String> ids, List<ContainerRecord> records, ZoneSet zones,
+            Progress hall, Progress bulk, String dimension, double x, double y, double z) {
+        List<String> hallNames = zones.names(ZoneType.HALL);
+        Map<String, Integer> wanted = new HashMap<>();
+        List<Sum> sums = new ArrayList<>(ids.size());
+        for (String id : ids) {
+            wanted.put(id, sums.size());
+            sums.add(new Sum());
+        }
+
+        Map<Long, Box> boxes = new HashMap<>();
+        for (ContainerRecord record : records) {
+            if (record.items().keySet().stream().noneMatch(wanted::containsKey)) continue;
+            ContainerKey key = record.key();
+            Optional<Zone> zone = zones.zoneAt(key.dimension(), BlockPos.unpackLongX(key.pos()),
+                    BlockPos.unpackLongY(key.pos()), BlockPos.unpackLongZ(key.pos()));
+            if (zone.isEmpty()) continue;
+            boolean inHall = zone.get().type() == ZoneType.HALL;
+            int hallIndex = inHall ? hallNames.indexOf(zone.get().name()) : -1;
+            Box box = null;
+            if (key.dimension().equals(dimension)) {
+                box = boxes.computeIfAbsent(record.anchor(), a -> new Box());
+                box.span = (byte) Math.max(box.span, record.span());
+            }
+            for (Map.Entry<String, ItemCount> item : record.items().entrySet()) {
+                Integer index = wanted.get(item.getKey());
+                if (index == null) continue;
+                ItemCount count = item.getValue();
+                Sum sum = sums.get(index);
+                if (inHall) {
+                    sum.hallLoose += count.loose();
+                    sum.hallNested += count.nested();
+                    sum.hallContainers.add(new ContainerKey(key.dimension(), record.anchor()));
+                    sum.halls.add(hallIndex);
+                } else {
+                    sum.bulk += count.total();
+                }
+                if (box != null) {
+                    long[] c = box.items.computeIfAbsent(index, i -> new long[2]);
+                    c[0] += count.loose();
+                    c[1] += count.nested();
+                }
+            }
+        }
+
+        List<Long> anchors = new ArrayList<>(boxes.keySet());
+        boolean trimmed = anchors.size() > MAX_CONTAINERS;
+        if (trimmed) {
+            anchors.sort(Comparator.<Long>comparingDouble(a -> distance(a, x, y, z)).thenComparing(a -> a));
+            anchors = new ArrayList<>(anchors.subList(0, MAX_CONTAINERS));
+        }
+        anchors.sort(null);
+
+        return new ResultPacket(searchId, dimension, trimmed, hall, bulk, hallNames,
+                sums.stream().map(s -> new ResultPacket.Total(s.hallLoose, s.hallNested, s.bulk,
+                        s.hallContainers.size(), List.copyOf(s.halls))).toList(),
+                anchors.stream().map(a -> container(a, boxes.get(a))).toList());
+    }
+
+    private static ResultPacket.Container container(long anchor, Box box) {
+        // stable sort over an idIndex-ordered map, so ties keep that order
+        List<ResultPacket.Entry> entries = box.items.entrySet().stream()
+                .sorted(Comparator.comparingLong((Map.Entry<Integer, long[]> e) -> e.getValue()[0] + e.getValue()[1])
+                        .reversed())
+                .limit(MAX_ITEMS)
+                .map(e -> new ResultPacket.Entry(e.getKey(), clamp(e.getValue()[0]), clamp(e.getValue()[1])))
+                .toList();
+        return new ResultPacket.Container(anchor, box.span, entries);
+    }
+
+    private static int clamp(long count) {
+        return (int) Math.min(count, Integer.MAX_VALUE);
+    }
+
+    private static double distance(long pos, double x, double y, double z) {
+        double dx = BlockPos.unpackLongX(pos) + 0.5 - x;
+        double dy = BlockPos.unpackLongY(pos) + 0.5 - y;
+        double dz = BlockPos.unpackLongZ(pos) + 0.5 - z;
+        return dx * dx + dy * dy + dz * dz;
+    }
+}

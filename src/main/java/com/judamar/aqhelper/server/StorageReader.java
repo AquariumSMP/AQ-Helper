@@ -369,12 +369,12 @@ public final class StorageReader {
         // from now on an unload must read again, even before this result arrives
         fromDisk.add(chunk);
         world.getChunkManager().threadedAnvilChunkStorage.getNbt(new ChunkPos(chunk.x(), chunk.z()))
-                .thenApplyAsync((Optional<NbtCompound> nbt) -> nbt.isPresent()
+                // the map is built here too, off the server thread, so that applying it is a constant-time swap
+                .thenApplyAsync((Optional<NbtCompound> nbt) -> (nbt.isPresent()
                         ? ChunkNbtReader.read(chunk.dimension(), nbt.get(), zoneSet)
                         // never saved: there is nothing in it
-                        : Optional.of(List.<ContainerRecord>of()), Util.getMainWorkerExecutor())
-                // still off the server thread, so that applying it is a constant-time swap
-                .thenApply(records -> records.map(ContainerIndex::chunkMap))
+                        : Optional.of(List.<ContainerRecord>of()))
+                        .map(ContainerIndex::chunkMap), Util.getMainWorkerExecutor())
                 .whenComplete((records, error) -> queue.add(new DiskResult(current, chunk, request,
                         error == null ? records : Optional.empty(), error)));
     }

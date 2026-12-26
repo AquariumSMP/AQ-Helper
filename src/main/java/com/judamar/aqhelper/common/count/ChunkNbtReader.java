@@ -25,6 +25,8 @@ public final class ChunkNbtReader {
                 || !entities.isEmpty() && entities.getHeldType() != NbtElement.COMPOUND_TYPE) {
             return Optional.empty();
         }
+        boolean placed = chunk.contains("xPos", NbtElement.NUMBER_TYPE)
+                && chunk.contains("zPos", NbtElement.NUMBER_TYPE);
         List<ContainerRecord> records = new ArrayList<>();
         for (int i = 0; i < entities.size(); i++) {
             NbtCompound entity = entities.getCompound(i);
@@ -36,6 +38,8 @@ public final class ChunkNbtReader {
             int x = entity.getInt("x");
             int y = entity.getInt("y");
             int z = entity.getInt("z");
+            // a block entity saved in another chunk's data is damage
+            if (placed && (x >> 4 != chunk.getInt("xPos") || z >> 4 != chunk.getInt("zPos"))) continue;
             if (zones.zoneAt(dimension, x, y, z).isEmpty()) continue;
 
             // an empty shulker box is saved without Items; Items of another type is damage, not emptiness

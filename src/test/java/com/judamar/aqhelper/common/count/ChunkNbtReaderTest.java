@@ -79,6 +79,19 @@ class ChunkNbtReaderTest {
         assertEquals(Map.of("minecraft:stone", new ItemCount(64, 0)), record.items());
     }
 
+    @Test void containersOfAnotherChunkAreSkipped() {
+        NbtCompound chunk = chunk(
+                container("minecraft:barrel", 1, 65, 2),
+                container("minecraft:barrel", 1, 65, 2 + 16),
+                container("minecraft:barrel", 1 - 16, 65, 2));
+        ZoneSet wide = new ZoneSet(List.of(
+                new Zone("Norte", ZoneType.HALL, OW, List.of(Box.of(-32, 60, -32, 31, 70, 31)))));
+        assertEquals(3, ChunkNbtReader.read(OW, chunk, wide).orElseThrow().size());
+        chunk.putInt("xPos", 0);
+        chunk.putInt("zPos", 0);
+        assertEquals(1, ChunkNbtReader.read(OW, chunk, wide).orElseThrow().size());
+    }
+
     @Test void oldLayoutIsUnreadableNotEmpty() {
         NbtCompound old = new NbtCompound();
         old.put("Level", chunk());
