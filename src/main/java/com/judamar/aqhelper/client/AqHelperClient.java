@@ -1,6 +1,7 @@
 package com.judamar.aqhelper.client;
 
 import com.judamar.aqhelper.AqHelperMod;
+import com.judamar.aqhelper.client.screen.ZonesScreen;
 import com.judamar.aqhelper.common.model.ZoneSet;
 import com.judamar.aqhelper.common.net.Handshake;
 import com.judamar.aqhelper.common.net.Protocol;
@@ -8,9 +9,12 @@ import com.judamar.aqhelper.common.net.ServerMode;
 import com.judamar.aqhelper.common.net.ZonePackets;
 import java.util.OptionalInt;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
+import net.minecraft.text.Text;
 
 public class AqHelperClient implements ClientModInitializer {
     @Override
@@ -32,6 +36,19 @@ public class AqHelperClient implements ClientModInitializer {
                 AqHelperMod.LOGGER.warn("AQ-Helper: ignored unreadable zones packet: {}", e.toString());
             }
         });
+
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> dispatcher.register(
+                ClientCommandManager.literal("aqhelper").then(ClientCommandManager.literal("zonas").executes(context -> {
+                    Text problem = ClientState.modeProblem();
+                    if (problem != null) {
+                        context.getSource().sendFeedback(problem);
+                        return 0;
+                    }
+                    // deferred: the chat screen closes itself after the command and would take this one with it
+                    var client = context.getSource().getClient();
+                    client.send(() -> client.setScreen(new ZonesScreen()));
+                    return 1;
+                }))));
 
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
             ClientState.setMode(ServerMode.PENDING);

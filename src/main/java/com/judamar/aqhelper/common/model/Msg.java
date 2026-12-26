@@ -19,4 +19,13 @@ public final class Msg {
     public static final String SAVE_FAILED = "aqhelper.error.save_failed";
     public static final String ZONE_CREATED = "aqhelper.msg.zone_created";
     public static final String ZONE_DELETED = "aqhelper.msg.zone_deleted";
+
+    public static final String ZONES_TITLE = "aqhelper.gui.zones";
+    public static final String ZONE_NAME = "aqhelper.gui.zone_name";
+    public static final String SELECTION = "aqhelper.gui.selection";
+    public static final String SAVE_HALL = "aqhelper.gui.save_hall";
+    public static final String SAVE_BULK = "aqhelper.gui.save_bulk";
+    public static final String DELETE = "aqhelper.gui.delete";
+    public static final String NEEDS_LITEMATICA = "aqhelper.gui.needs_litematica";
+    public static final String ZONE_ROW = "aqhelper.gui.zone_row";
 }

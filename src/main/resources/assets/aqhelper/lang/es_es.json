@@ -12,5 +12,13 @@
   "aqhelper.error.zone_not_found": "Esa zona ya no existe.",
   "aqhelper.error.save_failed": "No se pudo guardar la zona. Mira el log del servidor.",
   "aqhelper.msg.zone_created": "Zona guardada.",
-  "aqhelper.msg.zone_deleted": "Zona borrada."
+  "aqhelper.msg.zone_deleted": "Zona borrada.",
+  "aqhelper.gui.zones": "Zonas de AQ-Helper",
+  "aqhelper.gui.zone_name": "Nombre de la zona",
+  "aqhelper.gui.selection": "Selección: %s cajas, %s chunks",
+  "aqhelper.gui.save_hall": "Guardar como hall",
+  "aqhelper.gui.save_bulk": "Guardar como bulk",
+  "aqhelper.gui.delete": "Borrar",
+  "aqhelper.gui.needs_litematica": "Hace falta Litematica para marcar una zona.",
+  "aqhelper.gui.zone_row": "%s · %s · cajas: %s"
 }
