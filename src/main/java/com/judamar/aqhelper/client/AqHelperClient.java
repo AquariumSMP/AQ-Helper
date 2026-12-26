@@ -1,9 +1,11 @@
 package com.judamar.aqhelper.client;
 
 import com.judamar.aqhelper.AqHelperMod;
+import com.judamar.aqhelper.common.model.ZoneSet;
 import com.judamar.aqhelper.common.net.Handshake;
 import com.judamar.aqhelper.common.net.Protocol;
 import com.judamar.aqhelper.common.net.ServerMode;
+import com.judamar.aqhelper.common.net.ZonePackets;
 import java.util.OptionalInt;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -22,6 +24,15 @@ public class AqHelperClient implements ClientModInitializer {
             }
         });
 
+        ClientPlayNetworking.registerGlobalReceiver(Protocol.ZONES, (client, handler, buf, sender) -> {
+            try {
+                ZoneSet zones = new ZoneSet(ZonePackets.readZones(buf));
+                client.execute(() -> ClientState.setZones(zones));
+            } catch (RuntimeException e) {
+                AqHelperMod.LOGGER.warn("AQ-Helper: ignored unreadable zones packet: {}", e.toString());
+            }
+        });
+
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
             ClientState.setMode(ServerMode.PENDING);
             if (ClientPlayNetworking.canSend(Protocol.HANDSHAKE)) {
@@ -30,6 +41,10 @@ public class AqHelperClient implements ClientModInitializer {
                 ClientState.setMode(ServerMode.NO_SERVER_MOD);
             }
         });
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> ClientState.setMode(ServerMode.PENDING));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            ClientState.setMode(ServerMode.PENDING);
+            // queued behind any zones packet still waiting for the client thread
+            client.execute(() -> ClientState.setZones(ZoneSet.EMPTY));
+        });
     }
 }

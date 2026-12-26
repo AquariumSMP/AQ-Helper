@@ -1,5 +1,16 @@
 {
   "aqhelper.msg.no_server_mod": "Este servidor no tiene AQ-Helper. Sin el mod en el servidor no se puede buscar.",
   "aqhelper.msg.incompatible": "El servidor usa otra versión de AQ-Helper. Instala el mismo jar en los dos lados.",
-  "aqhelper.msg.pending": "El servidor todavía no ha respondido. Inténtalo de nuevo."
+  "aqhelper.msg.pending": "El servidor todavía no ha respondido. Inténtalo de nuevo.",
+  "aqhelper.error.not_op": "Solo un op puede crear o borrar zonas.",
+  "aqhelper.error.bad_name": "El nombre debe tener entre 1 y 32 caracteres.",
+  "aqhelper.error.no_selection": "No hay una selección de Litematica con sus dos esquinas.",
+  "aqhelper.error.too_many_boxes": "La selección tiene más de 256 cajas.",
+  "aqhelper.error.out_of_world": "La selección se sale del mundo.",
+  "aqhelper.error.zone_too_big": "La zona ocupa más de 1024 chunks.",
+  "aqhelper.error.zone_exists": "Ya existe una zona con ese nombre.",
+  "aqhelper.error.zone_not_found": "Esa zona ya no existe.",
+  "aqhelper.error.save_failed": "No se pudo guardar la zona. Mira el log del servidor.",
+  "aqhelper.msg.zone_created": "Zona guardada.",
+  "aqhelper.msg.zone_deleted": "Zona borrada."
 }

@@ -42,5 +42,24 @@ tasks.withType(JavaCompile).configureEach { options.release = 17 }
 java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 test { useJUnitPlatform() }
 
+sourceSets { gametest {
+    compileClasspath += main.compileClasspath + main.output
+    runtimeClasspath += main.runtimeClasspath + main.output
+} }
+loom {
+    runs { gametest {
+        inherit server
+        name 'Game Test'
+        source sourceSets.gametest
+        vmArg '-Dfabric-api.gametest'
+        vmArg "-Dfabric-api.gametest.report-file=${layout.buildDirectory.get()}/gametest.xml"
+        runDir 'build/gametest'
+    } }
+    mods {
+        aqhelper { sourceSet sourceSets.main }
+        'aqhelper-gametest' { sourceSet sourceSets.gametest }
+    }
+}
+
 // Client and dedicated server in the same run dir rewrite each other's .fabric/processedMods.
 loom { runs { server { runDir 'run-server' }; client { runDir 'run-client' } } }
