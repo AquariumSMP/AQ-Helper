@@ -115,7 +115,7 @@ Sea Lantern    96   no hay en hall ni bulk
 
 - **Zonas** en `<mundo>/aq-helper/zones.json`: nombre, tipo, dimensión y cajas.
 - **Índice** solo en memoria, por zona y chunk: posición, item, cantidad suelta y cantidad en shulkers. No se guarda en disco: se rehace con la primera búsqueda.
-- **Cuándo lee:** solo mientras al menos un jugador tiene una búsqueda activa. Varios jugadores comparten la misma lectura.
+- **Cuándo lee:** solo mientras al menos un jugador tiene una búsqueda activa. Varios jugadores comparten la misma lectura. Al terminar la última búsqueda la lectura queda en pausa 60 segundos: no trabaja por tick, conserva el índice y solo anota qué contenedores cambian. Así volver a encender el render es inmediato y nadie puede forzar una lectura completa cada segundo. Después se descarta todo.
 - **Chunks cargados:** se leen en el hilo principal con límite de tiempo por tick, empezando por los más cercanos al jugador. El contenido de los shulkers se lee directo del NBT, sin crear `ItemStack`.
 - **Chunks descargados:** se lee su NBT del disco con `getNbt`, con pocas lecturas a la vez para no frenar la carga normal de chunks, y se cuenta fuera del hilo principal. Así el bulk remoto se conoce desde el hall. Si un chunk ya leído se descarga, se conserva su lectura.
 - **Cambios:** después de la primera lectura solo se vuelven a leer los contenedores marcados como cambiados, mediante un mixin en `BlockEntity.markDirty` que comprueba un booleano, y otro igual en `WorldChunk.removeBlockEntity` para los contenedores que se rompen. Hay que confirmar que las hoppers optimizadas de Lithium también pasan por ahí.
@@ -136,7 +136,7 @@ Cero costo absoluto no existe, así que el compromiso son topes medidos:
 
 | Dónde | Tope |
 |---|---|
-| Servidor, nadie buscando | sin trabajo por tick; solo comprobar un booleano en cada `markDirty` |
+| Servidor, nadie buscando | sin trabajo por tick; solo comprobar un booleano en cada `markDirty`, y durante los 60 s de pausa anotar los contenedores de zona que cambian |
 | Servidor, con búsquedas activas | 1 ms por tick en total, sin importar cuántos jugadores busquen |
 | Cliente, render apagado | sin trabajo por frame |
 | Cliente, render encendido con 500 cajas | 0,2 ms por frame |
