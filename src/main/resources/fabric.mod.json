@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "aqhelper",
+  "version": "${version}",
+  "name": "AQ-Helper",
+  "description": "Encuentra en el storage de AquariumSMP los materiales de una litematica y avisa cuándo pedir restock.",
+  "license": "MIT",
+  "icon": "assets/aqhelper/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.judamar.aqhelper.AqHelperMod"],
+    "client": ["com.judamar.aqhelper.client.AqHelperClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.14.21",
+    "minecraft": "1.20.1",
+    "java": ">=17",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "litematica": "*",
+    "malilib": "*"
+  }
+}

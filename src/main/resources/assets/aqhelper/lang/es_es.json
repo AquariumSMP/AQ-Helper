@@ -1,0 +1,5 @@
+{
+  "aqhelper.msg.no_server_mod": "Este servidor no tiene AQ-Helper. Sin el mod en el servidor no se puede buscar.",
+  "aqhelper.msg.incompatible": "El servidor usa otra versión de AQ-Helper. Instala el mismo jar en los dos lados.",
+  "aqhelper.msg.pending": "El servidor todavía no ha respondido. Inténtalo de nuevo."
+}
