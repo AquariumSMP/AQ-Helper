@@ -38,6 +38,7 @@ public class AqHelperClient implements ClientModInitializer {
             if (pressed && client.player != null) toggleRendering(client);
         });
         BoxRenderer.register();
+        WithdrawWatcher.register();
 
         ClientPlayNetworking.registerGlobalReceiver(Protocol.HANDSHAKE, (client, handler, buf, sender) -> {
             try {

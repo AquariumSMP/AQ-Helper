@@ -13,14 +13,23 @@ public final class InventoryCounts {
 
     /** Item id -> count over the whole inventory, offhand and armor included, and inside its shulkers. */
     public static Map<String, Long> of(PlayerEntity player) {
+        return of(player, ItemStack.EMPTY);
+    }
+
+    /** The same plus one stack outside the inventory, such as the one on the cursor. */
+    public static Map<String, Long> of(PlayerEntity player, ItemStack held) {
         ItemCounter counter = new ItemCounter();
         PlayerInventory inventory = player.getInventory();
         for (int i = 0; i < inventory.size(); i++) {
-            ItemStack stack = inventory.getStack(i);
-            counter.stack(Registries.ITEM.getId(stack.getItem()).toString(), stack.getCount(), stack.getNbt());
+            add(counter, inventory.getStack(i));
         }
+        add(counter, held);
         Map<String, Long> counts = new HashMap<>();
         counter.result().forEach((id, count) -> counts.put(id, count.total()));
         return counts;
+    }
+
+    public static void add(ItemCounter counter, ItemStack stack) {
+        counter.stack(Registries.ITEM.getId(stack.getItem()).toString(), stack.getCount(), stack.getNbt());
     }
 }

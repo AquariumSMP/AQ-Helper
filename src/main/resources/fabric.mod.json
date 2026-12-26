@@ -13,6 +13,7 @@
   },
   "mixins": [
     "aqhelper.mixins.json",
+    { "config": "aqhelper.client.mixins.json", "environment": "client" },
     { "config": "aqhelper.litematica.mixins.json", "environment": "client" }
   ],
   "depends": {

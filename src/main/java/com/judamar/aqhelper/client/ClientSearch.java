@@ -35,6 +35,7 @@ public final class ClientSearch {
         progress = next;
         result = null;
         resumePending = false;
+        WithdrawWatcher.forgetPlaced();
         setRendering(true);
     }
 
@@ -114,6 +115,7 @@ public final class ClientSearch {
     }
 
     static void reset() {
+        WithdrawWatcher.forgetPlaced();
         server = null;
         progress = null;
         result = null;
