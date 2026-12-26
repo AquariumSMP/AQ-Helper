@@ -21,10 +21,14 @@ public class ZoneGameTest implements FabricGameTest {
         context.assertTrue(AqServer.zones().zones().isEmpty(), "un jugador sin op creó una zona");
         // not addToOperators: the game test server grants op level 0
         context.getWorld().getServer().getPlayerManager().getOpList().add(new OperatorEntry(player.getGameProfile(), 2, false));
-        AqServer.handleZoneCreate(player, request);
-        context.assertTrue(AqServer.zones().zones().size() == 1, "el op no pudo crear la zona");
-        AqServer.handleZoneDelete(player, "Prueba");
-        context.getWorld().getServer().getPlayerManager().removeFromOperators(player.getGameProfile());
+        try {
+            AqServer.handleZoneCreate(player, request);
+            context.assertTrue(AqServer.zones().zones().size() == 1, "el op no pudo crear la zona");
+            AqServer.handleZoneDelete(player, "Prueba");
+            context.assertTrue(AqServer.zones().zones().isEmpty(), "el op no pudo borrar la zona");
+        } finally {
+            context.getWorld().getServer().getPlayerManager().removeFromOperators(player.getGameProfile());
+        }
         context.complete();
     }
 }

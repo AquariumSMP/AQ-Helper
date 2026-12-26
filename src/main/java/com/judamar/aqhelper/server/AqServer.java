@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -36,6 +37,20 @@ public final class AqServer {
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             service = null;
             clients.clear();
+        });
+        // registered once: they act on whichever reader is running
+        ServerChunkEvents.CHUNK_LOAD.register((world, chunk) -> {
+            StorageReader reader = StorageReader.active;
+            if (reader != null) reader.chunkLoaded(world, chunk.getPos());
+        });
+        ServerChunkEvents.CHUNK_UNLOAD.register((world, chunk) -> {
+            StorageReader reader = StorageReader.active;
+            if (reader != null) reader.chunkUnloaded(world, chunk.getPos());
+        });
+        // the next world of the same game must not inherit a reader
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            StorageReader reader = StorageReader.active;
+            if (reader != null) reader.stop();
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             UUID id = handler.player.getUuid();

@@ -3,6 +3,6 @@
   "id": "aqhelper-gametest",
   "version": "1.0.0",
   "entrypoints": {
-    "fabric-gametest": ["com.judamar.aqhelper.gametest.ZoneGameTest"]
+    "fabric-gametest": ["com.judamar.aqhelper.gametest.ZoneGameTest", "com.judamar.aqhelper.gametest.StorageReaderGameTest"]
   }
 }
