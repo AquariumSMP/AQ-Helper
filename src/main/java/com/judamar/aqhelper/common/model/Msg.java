@@ -34,4 +34,21 @@ public final class Msg {
     public static final String NO_ZONES = "aqhelper.msg.no_zones";
     public static final String NOTHING_MISSING = "aqhelper.msg.nothing_missing";
     public static final String LIST_TRUNCATED = "aqhelper.msg.list_truncated";
+
+    public static final String HUD_HALL_ONE = "aqhelper.hud.hall_one";
+    public static final String HUD_HALL_MANY = "aqhelper.hud.hall_many";
+    public static final String HUD_HALL_SHULKER = "aqhelper.hud.hall_shulker";
+    public static final String HUD_RESTOCK = "aqhelper.hud.restock";
+    public static final String HUD_MISSING = "aqhelper.hud.missing";
+    public static final String HUD_NONE = "aqhelper.hud.none";
+    public static final String HUD_READING = "aqhelper.hud.reading";
+    public static final String HUD_UNREADABLE = "aqhelper.hud.unreadable";
+    public static final String HUD_TITLE = "aqhelper.hud.title";
+    public static final String HUD_PROGRESS = "aqhelper.hud.progress";
+    public static final String HUD_TRIMMED = "aqhelper.hud.trimmed";
+    public static final String HUD_MORE = "aqhelper.hud.more";
+    public static final String HUD_DONE = "aqhelper.hud.done";
+    public static final String KEY_TOGGLE = "aqhelper.key.toggle";
+    public static final String KEY_CATEGORY = "aqhelper.key.category";
+    public static final String NO_SEARCH = "aqhelper.msg.no_search";
 }

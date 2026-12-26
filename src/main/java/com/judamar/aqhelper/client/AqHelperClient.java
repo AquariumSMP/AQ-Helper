@@ -1,7 +1,9 @@
 package com.judamar.aqhelper.client;
 
 import com.judamar.aqhelper.AqHelperMod;
+import com.judamar.aqhelper.client.hud.MaterialHud;
 import com.judamar.aqhelper.client.screen.ZonesScreen;
+import com.judamar.aqhelper.common.model.Msg;
 import com.judamar.aqhelper.common.model.ZoneSet;
 import com.judamar.aqhelper.common.net.Handshake;
 import com.judamar.aqhelper.common.net.Protocol;
@@ -12,14 +14,29 @@ import java.util.OptionalInt;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
+import org.lwjgl.glfw.GLFW;
 
 public class AqHelperClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
+        MaterialHud.register();
+        KeyBinding toggle = KeyBindingHelper.registerKeyBinding(
+                new KeyBinding(Msg.KEY_TOGGLE, InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_N, Msg.KEY_CATEGORY));
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            boolean pressed = false;
+            while (toggle.wasPressed()) pressed = true;
+            if (pressed && client.player != null) toggleRendering(client);
+        });
+
         ClientPlayNetworking.registerGlobalReceiver(Protocol.HANDSHAKE, (client, handler, buf, sender) -> {
             try {
                 ServerMode mode = Handshake.decide(Protocol.VERSION, OptionalInt.of(buf.readVarInt()));
@@ -85,5 +102,20 @@ public class AqHelperClient implements ClientModInitializer {
                 ClientSearch.reset();
             });
         });
+    }
+
+    private static void toggleRendering(MinecraftClient client) {
+        if (ClientSearch.rendering()) {
+            ClientSearch.setRendering(false);
+            return;
+        }
+        Text problem = ClientState.modeProblem();
+        if (problem == null && ClientSearch.progress() == null) problem = Text.translatable(Msg.NO_SEARCH);
+        if (problem == null && ClientState.zones().zones().isEmpty()) problem = Text.translatable(Msg.NO_ZONES);
+        if (problem != null) {
+            client.player.sendMessage(problem);
+        } else {
+            ClientSearch.setRendering(true);
+        }
     }
 }

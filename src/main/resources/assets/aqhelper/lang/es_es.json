@@ -25,5 +25,21 @@
   "aqhelper.gui.search_short": "Storage",
   "aqhelper.msg.no_zones": "No hay zonas registradas. Un op puede crearlas con /aqhelper zonas.",
   "aqhelper.msg.nothing_missing": "No falta ningún material de la lista.",
-  "aqhelper.msg.list_truncated": "La lista tiene más de 512 materiales. Se buscan los 512 que más faltan."
+  "aqhelper.msg.list_truncated": "La lista tiene más de 512 materiales. Se buscan los 512 que más faltan.",
+  "aqhelper.hud.hall_one": "%s: 1 cofre",
+  "aqhelper.hud.hall_many": "%s: %s cofres",
+  "aqhelper.hud.hall_shulker": "%s: dentro de shulker",
+  "aqhelper.hud.restock": "%s %s, bulk %s   PEDIR RESTOCK: %s",
+  "aqhelper.hud.missing": "%s %s, faltan %s",
+  "aqhelper.hud.none": "no hay en hall ni bulk",
+  "aqhelper.hud.reading": "leyendo · %s %s",
+  "aqhelper.hud.unreadable": "%s chunks sin leer: hay que entrar una vez en la zona",
+  "aqhelper.hud.title": "AQ-Helper · %s",
+  "aqhelper.hud.progress": "leyendo %s %%",
+  "aqhelper.hud.trimmed": "Solo se muestran los %s contenedores más cercanos",
+  "aqhelper.hud.more": "y %s más",
+  "aqhelper.hud.done": "Todo recogido",
+  "aqhelper.key.toggle": "Mostrar u ocultar AQ-Helper",
+  "aqhelper.key.category": "AQ-Helper",
+  "aqhelper.msg.no_search": "No hay ninguna búsqueda. Abre la material list de Litematica y pulsa \"Buscar en storage\"."
 }
