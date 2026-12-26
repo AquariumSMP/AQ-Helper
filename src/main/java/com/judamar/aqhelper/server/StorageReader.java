@@ -63,7 +63,7 @@ public final class StorageReader {
     public static volatile @Nullable StorageReader active;
 
     private record DiskResult(int session, ChunkKey chunk, int request,
-            Optional<List<ContainerRecord>> records, @Nullable Throwable error) {}
+            Optional<Map<ContainerKey, ContainerRecord>> records, @Nullable Throwable error) {}
 
     /** The dimension id is kept so that markDirty, outside the budget, never builds it. */
     private record ZoneChunks(String dimension, LongOpenHashSet chunks) {}
@@ -192,6 +192,8 @@ public final class StorageReader {
             pending.remove(chunk);
             live.remove(chunk);
             diskQueue.add(chunk);
+            // a read still in flight is older than this save
+            requests.merge(chunk, 1, Integer::sum);
         }
     }
 
@@ -371,6 +373,8 @@ public final class StorageReader {
                         ? ChunkNbtReader.read(chunk.dimension(), nbt.get(), zoneSet)
                         // never saved: there is nothing in it
                         : Optional.of(List.<ContainerRecord>of()), Util.getMainWorkerExecutor())
+                // still off the server thread, so that applying it is a constant-time swap
+                .thenApply(records -> records.map(ContainerIndex::chunkMap))
                 .whenComplete((records, error) -> queue.add(new DiskResult(current, chunk, request,
                         error == null ? records : Optional.empty(), error)));
     }
@@ -391,7 +395,7 @@ public final class StorageReader {
     }
 
     private void unreadable(ChunkKey chunk, String reason, @Nullable Throwable error) {
-        index.replaceChunk(chunk, List.of());
+        index.replaceChunk(chunk, Map.of());
         progress.set(chunk, ReadProgress.State.UNREADABLE);
         if (warned.add(chunk)) AqHelperMod.LOGGER.warn("AQ-Helper: cannot read {}: {}", chunk, reason, error);
     }

@@ -43,9 +43,19 @@ class ContainerIndexTest {
     void replaceChunkDropsWhatIsGone() {
         index.put(record(-1, 1));
         index.put(record(-2, 1));
-        index.replaceChunk(CHUNK, List.of(record(-2, 1)));
+        index.replaceChunk(CHUNK, ContainerIndex.chunkMap(List.of(record(-2, 1), record(-3, 0))));
         assertEquals(1, index.snapshot().size());
         assertEquals(List.of(record(-2, 1).key()), index.keys(CHUNK));
+    }
+
+    @Test
+    void replacingNothingWithNothingKeepsTheVersion() {
+        index.replaceChunk(CHUNK, ContainerIndex.chunkMap(List.of()));
+        assertEquals(0, index.version());
+        index.put(record(-1, 1));
+        index.replaceChunk(CHUNK, ContainerIndex.chunkMap(List.of()));
+        assertNull(index.get(record(-1, 1).key()));
+        assertEquals(2, index.version());
     }
 
     @Test

@@ -21,6 +21,7 @@ import net.minecraft.item.Items;
 import net.minecraft.server.world.ChunkTicketType;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.test.GameTest;
+import net.minecraft.test.GameTestException;
 import net.minecraft.test.TestContext;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
@@ -38,6 +39,8 @@ public class StaleDataGameTest implements FabricGameTest {
     public void unloadDuringADiskReadRereads(TestContext context) {
         Barrel barrel = new Barrel(context, 900);
         boolean[] done = {false};
+        boolean[] ready = {false};
+        boolean[] oldApplied = {false};
         context.createTimedTaskRunner()
                 .createAndAdd(() -> barrel.expect(1))
                 .createAndAdd(() -> {
@@ -55,7 +58,16 @@ public class StaleDataGameTest implements FabricGameTest {
                         barrel.entity().getStack(0).setCount(32);
                         chunk.setNeedsSaving(true);
                         barrel.unload();
+                        // the read in flight is now stale: it must not show up, not even until the next one
+                        for (int i = 0; i < 40; i++) {
+                            sleep();
+                            barrel.tickReader();
+                            oldApplied[0] |= barrel.holds(64);
+                        }
+                        ready[0] = true;
                     }
+                    context.assertTrue(ready[0], "el montaje no terminó");
+                    context.assertTrue(!oldApplied[0], "se aplicó la lectura anterior a la descarga");
                     barrel.expect(32);
                     barrel.close();
                 })
@@ -69,6 +81,7 @@ public class StaleDataGameTest implements FabricGameTest {
         ChunkPos neighbor = new ChunkPos(barrel.chunk.x + 1, barrel.chunk.z);
         barrel.world.getChunkManager().addTicket(TICKET, neighbor, 0, neighbor);
         boolean[] done = {false};
+        boolean[] ready = {false};
         context.createTimedTaskRunner()
                 .createAndAdd(() -> barrel.expect(1))
                 .createAndAdd(() -> {
@@ -82,7 +95,9 @@ public class StaleDataGameTest implements FabricGameTest {
                         barrel.tickChunks(() -> true,
                                 () -> barrel.world.getChunkManager().getWorldChunk(barrel.chunk.x, barrel.chunk.z) == null);
                         entity.setStack(0, new ItemStack(Items.STONE, 40));
+                        ready[0] = true;
                     }
+                    context.assertTrue(ready[0], "el montaje no terminó");
                     barrel.expect(40);
                     context.assertTrue(StorageReader.inMemory(barrel.world, barrel.chunk.x, barrel.chunk.z) != null,
                             "el chunk se descargó");
@@ -96,6 +111,7 @@ public class StaleDataGameTest implements FabricGameTest {
     public void chunkWaitingToUnloadIsReadFromMemory(TestContext context) {
         Barrel barrel = new Barrel(context, 1300);
         boolean[] done = {false};
+        boolean[] ready = {false};
         context.createTimedTaskRunner()
                 .createAndAdd(() -> barrel.expect(1))
                 .createAndAdd(() -> {
@@ -115,7 +131,9 @@ public class StaleDataGameTest implements FabricGameTest {
                         // back before unloading: no chunk event tells the reader
                         barrel.world.getChunkManager().addTicket(TICKET, barrel.chunk, 0, barrel.chunk);
                         barrel.tickChunks(() -> false, barrel::currentHolder);
+                        ready[0] = true;
                     }
+                    context.assertTrue(ready[0], "el montaje no terminó");
                     barrel.expect(64);
                     barrel.close();
                 })
@@ -126,7 +144,7 @@ public class StaleDataGameTest implements FabricGameTest {
         try {
             Thread.sleep(5);
         } catch (InterruptedException e) {
-            throw new IllegalStateException(e);
+            throw new GameTestException(e.toString());
         }
     }
 
@@ -194,15 +212,21 @@ public class StaleDataGameTest implements FabricGameTest {
                 field.setAccessible(true);
                 return field.getInt(reader);
             } catch (ReflectiveOperationException e) {
-                throw new IllegalStateException(e);
+                throw new GameTestException(e.toString());
             }
         }
 
         void expect(int stone) {
-            ContainerRecord record = reader.index()
-                    .get(new ContainerKey(world.getRegistryKey().getValue().toString(), pos.asLong()));
-            context.assertTrue(record != null && new ItemCount(stone, 0).equals(record.items().get("minecraft:stone")),
-                    "esperado " + stone + ": " + record);
+            context.assertTrue(holds(stone), "esperado " + stone + ": " + record());
+        }
+
+        boolean holds(int stone) {
+            ContainerRecord record = record();
+            return record != null && new ItemCount(stone, 0).equals(record.items().get("minecraft:stone"));
+        }
+
+        private ContainerRecord record() {
+            return reader.index().get(new ContainerKey(world.getRegistryKey().getValue().toString(), pos.asLong()));
         }
 
         void close() {
