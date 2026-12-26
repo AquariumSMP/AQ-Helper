@@ -35,6 +35,7 @@ public final class ZonesScreen extends Screen {
     private List<Box> selection = List.of();
     private Text selectionLine = Text.empty();
     private ZoneSet shown;
+    private String saving;
     private int left;
     private int panel;
 
@@ -117,6 +118,9 @@ public final class ZonesScreen extends Screen {
     }
 
     private void save(ZoneType type) {
+        String wanted = name.strip();
+        // a taken name is rejected, so it must not count as saved
+        saving = ClientState.zones().zones().stream().anyMatch(z -> z.name().equalsIgnoreCase(wanted)) ? null : wanted;
         PacketByteBuf buf = PacketByteBufs.create();
         new ZonePackets.Create(name, type, selection).write(buf);
         ClientPlayNetworking.send(Protocol.ZONE_CREATE, buf);
@@ -136,6 +140,10 @@ public final class ZonesScreen extends Screen {
         if (ClientState.zones() != shown) {
             shown = ClientState.zones();
             list.show(shown.zones());
+            if (saving != null && shown.zones().stream().anyMatch(z -> z.name().equals(saving))) {
+                if (name.strip().equals(saving)) nameField.setText("");
+                saving = null;
+            }
         }
         updateButtons();
     }

@@ -87,7 +87,18 @@ public final class WithdrawWatcher {
         PLACED.clear();
     }
 
+    /** Lets go of the screen and the player, which hold the world they belong to. */
+    static void forgetWorld() {
+        screen = null;
+        opener = null;
+        usedPos = null;
+        inZone = false;
+        tracked = false;
+    }
+
     private static void decide(MinecraftClient client, Screen opened) {
+        // left open by another screen: its snapshot is not the one of this container
+        TRACKER.close(null, Map.of(), false);
         screen = opened;
         opener = client.player;
         inZone = false;

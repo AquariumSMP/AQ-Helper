@@ -116,6 +116,7 @@ public final class ClientSearch {
 
     static void reset() {
         WithdrawWatcher.forgetPlaced();
+        WithdrawWatcher.forgetWorld();
         server = null;
         progress = null;
         result = null;

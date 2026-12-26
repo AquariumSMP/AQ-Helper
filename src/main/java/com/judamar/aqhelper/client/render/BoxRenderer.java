@@ -6,10 +6,12 @@ import com.judamar.aqhelper.common.model.Msg;
 import com.judamar.aqhelper.common.net.ResultPacket;
 import com.judamar.aqhelper.common.search.BoxViews;
 import com.judamar.aqhelper.common.search.BoxViews.BoxView;
+import com.judamar.aqhelper.common.search.LabelLayout;
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
@@ -34,7 +36,6 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL14;
 
 /** Boxes through walls over the containers that hold something needed. Meshes are rebuilt only on change. */
 public final class BoxRenderer {
@@ -48,8 +49,7 @@ public final class BoxRenderer {
     private static final double LABEL_RANGE = 8;
     private static final int MAX_LABELS = 12;
     private static final int LABEL_LINES = 3;
-    private static final int LABEL_PERIOD = 10;
-    private static final float TEXT_SCALE = 0.025f;
+    private static final int LABEL_PERIOD = 5;
     private static final int LINE = 10;
     private static final int BACKGROUND_ALPHA = 0x40;
 
@@ -147,34 +147,44 @@ public final class BoxRenderer {
 
     private static void relabel(MinecraftClient client) {
         Vec3d eye = client.player.getEyePos();
+        Vec3d look = client.player.getRotationVec(1);
         TextRenderer font = client.textRenderer;
-        record Near(BoxView view, Vec3d top, double distance) {}
-        List<Near> near = new ArrayList<>();
+        List<BoxView> near = new ArrayList<>();
+        List<Vec3d> tops = new ArrayList<>();
+        List<LabelLayout.Direction> directions = new ArrayList<>();
         for (BoxView view : views) {
             BlockPos pos = BlockPos.fromLong(view.anchor());
             Vec3d center = new Vec3d(pos.getX() + (view.span() == 1 ? 1 : 0.5), pos.getY() + 0.5,
                     pos.getZ() + (view.span() == 2 ? 1 : 0.5));
-            double distance = eye.squaredDistanceTo(center);
-            if (distance <= LABEL_RANGE * LABEL_RANGE) near.add(new Near(view, center.add(0, 0.6, 0), distance));
+            if (eye.squaredDistanceTo(center) > LABEL_RANGE * LABEL_RANGE) continue;
+            Vec3d top = center.add(0, 0.6, 0);
+            Vec3d to = top.subtract(eye);
+            near.add(view);
+            tops.add(top);
+            directions.add(new LabelLayout.Direction(to.x, to.y, to.z));
         }
-        near.sort(Comparator.comparingDouble(Near::distance));
-        List<LabelView> next = new ArrayList<>();
-        for (Near entry : near.subList(0, Math.min(near.size(), MAX_LABELS))) {
-            List<BoxViews.Label> all = entry.view().labels();
-            List<Line> lines = new ArrayList<>();
-            for (BoxViews.Label label : all.subList(0, Math.min(all.size(), LABEL_LINES))) {
-                String name = Registries.ITEM.get(new Identifier(label.itemId())).getDefaultStack().getName()
-                        .getString();
-                lines.add(line(font, name + " x" + label.count(), label.nested() ? ORANGE : GREEN));
-            }
-            if (all.size() > LABEL_LINES) {
-                lines.add(line(font, Text.translatable(Msg.HUD_MORE, all.size() - LABEL_LINES).getString(), WHITE));
-            }
-            float halfWidth = 0;
-            for (Line line : lines) halfWidth = Math.max(halfWidth, -line.x());
-            next.add(new LabelView(entry.top().x, entry.top().y, entry.top().z, halfWidth, lines));
+        Map<Integer, LabelView> built = new HashMap<>();
+        List<Integer> chosen = LabelLayout.choose(directions, new LabelLayout.Direction(look.x, look.y, look.z), i -> {
+            LabelView label = built.computeIfAbsent(i, key -> label(font, near.get(key), tops.get(key)));
+            return new LabelLayout.Size((int) (2 * label.halfWidth()) + 2, LINE * label.lines().size());
+        }, MAX_LABELS);
+        labels = chosen.stream().map(built::get).toList();
+    }
+
+    private static LabelView label(TextRenderer font, BoxView view, Vec3d top) {
+        List<BoxViews.Label> all = view.labels();
+        List<Line> lines = new ArrayList<>();
+        for (BoxViews.Label label : all.subList(0, Math.min(all.size(), LABEL_LINES))) {
+            String name = Registries.ITEM.get(new Identifier(label.itemId())).getDefaultStack().getName()
+                    .getString();
+            lines.add(line(font, name + " x" + label.count(), label.nested() ? ORANGE : GREEN));
         }
-        labels = next;
+        if (all.size() > LABEL_LINES) {
+            lines.add(line(font, Text.translatable(Msg.HUD_MORE, all.size() - LABEL_LINES).getString(), WHITE));
+        }
+        float halfWidth = 0;
+        for (Line line : lines) halfWidth = Math.max(halfWidth, -line.x());
+        return new LabelView(top.x, top.y, top.z, halfWidth, lines);
     }
 
     private static Line line(TextRenderer font, String text, int color) {
@@ -185,17 +195,8 @@ public final class BoxRenderer {
         if (!ClientSearch.rendering() || faces == null || context.world() != builtWorld) return;
         long start = PerfLog.ENABLED ? System.nanoTime() : 0;
 
-        boolean blend = GL11.glIsEnabled(GL11.GL_BLEND);
-        boolean depthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
-        boolean cull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
-        boolean depthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
-        int depthFunc = GL11.glGetInteger(GL11.GL_DEPTH_FUNC);
-        int srcRgb = GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB);
-        int dstRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
-        int srcAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
-        int dstAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
+        // only what RenderSystem keeps in Java: asking the driver for GL state stalls it every frame
         ShaderProgram shader = RenderSystem.getShader();
-        float[] color = RenderSystem.getShaderColor().clone();
         int texture = RenderSystem.getShaderTexture(0);
         int lightmap = RenderSystem.getShaderTexture(2);
         try {
@@ -216,15 +217,16 @@ public final class BoxRenderer {
         } finally {
             VertexBuffer.unbind();
             RenderSystem.setShader(() -> shader);
-            RenderSystem.setShaderColor(color[0], color[1], color[2], color[3]);
             RenderSystem.setShaderTexture(0, texture);
             RenderSystem.setShaderTexture(2, lightmap);
-            RenderSystem.blendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha);
-            if (blend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
-            if (depthTest) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
-            if (cull) RenderSystem.enableCull(); else RenderSystem.disableCull();
-            RenderSystem.depthFunc(depthFunc);
-            RenderSystem.depthMask(depthMask);
+            // the rest goes back to what vanilla's render layers leave behind
+            RenderSystem.setShaderColor(1, 1, 1, 1);
+            RenderSystem.disableBlend();
+            RenderSystem.defaultBlendFunc();
+            RenderSystem.enableDepthTest();
+            RenderSystem.depthFunc(GL11.GL_LEQUAL);
+            RenderSystem.depthMask(true);
+            RenderSystem.enableCull();
             if (PerfLog.ENABLED) PERF.add(System.nanoTime() - start);
         }
     }
@@ -239,11 +241,14 @@ public final class BoxRenderer {
         TextRenderer font = MinecraftClient.getInstance().textRenderer;
         List<Matrix4f> matrices = new ArrayList<>(labels.size());
         for (LabelView label : labels) {
+            double x = label.x() - camera.x;
+            double y = label.y() - camera.y;
+            double z = label.z() - camera.z;
+            float scale = (float) LabelLayout.scale(Math.sqrt(x * x + y * y + z * z));
             matrices.add(new Matrix4f(world)
-                    .translate((float) (label.x() - camera.x), (float) (label.y() - camera.y),
-                            (float) (label.z() - camera.z))
+                    .translate((float) x, (float) y, (float) z)
                     .rotate(context.camera().getRotation())
-                    .scale(-TEXT_SCALE, -TEXT_SCALE, TEXT_SCALE));
+                    .scale(-scale, -scale, scale));
         }
         try {
             // every background is flushed before any glyph: sorted together, some glyphs end up underneath

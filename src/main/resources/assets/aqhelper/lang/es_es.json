@@ -15,7 +15,7 @@
   "aqhelper.msg.zone_deleted": "Zona borrada.",
   "aqhelper.gui.zones": "Zonas de AQ-Helper",
   "aqhelper.gui.zone_name": "Nombre de la zona",
-  "aqhelper.gui.selection": "Selección: %s cajas, %s chunks",
+  "aqhelper.gui.selection": "Selección · cajas: %s, chunks: %s",
   "aqhelper.gui.save_hall": "Guardar como hall",
   "aqhelper.gui.save_bulk": "Guardar como bulk",
   "aqhelper.gui.delete": "Borrar",
