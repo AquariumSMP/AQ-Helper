@@ -16,13 +16,16 @@ import java.util.function.BooleanSupplier;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.entity.LootableContainerBlockEntity;
+import net.minecraft.inventory.Inventories;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.nbt.NbtCompound;
 import net.minecraft.server.world.ChunkTicketType;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.test.GameTest;
 import net.minecraft.test.GameTestException;
 import net.minecraft.test.TestContext;
+import net.minecraft.util.collection.DefaultedList;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.chunk.WorldChunk;
@@ -135,6 +138,36 @@ public class StaleDataGameTest implements FabricGameTest {
                     }
                     context.assertTrue(ready[0], "el montaje no terminó");
                     barrel.expect(64);
+                    barrel.close();
+                })
+                .completeIfSuccessful();
+    }
+
+    /** As /setblock with items does: the contents arrive after the block entity, with no markDirty. */
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_placed_filled", tickLimit = 200)
+    public void containerPlacedWithContentsIsIndexed(TestContext context) {
+        Barrel barrel = new Barrel(context, 1500);
+        boolean[] removed = {false};
+        boolean[] placed = {false};
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> barrel.expect(1))
+                .createAndAdd(() -> {
+                    if (!removed[0]) {
+                        removed[0] = true;
+                        barrel.entity().clear();
+                        barrel.world.setBlockState(barrel.pos, Blocks.AIR.getDefaultState());
+                    }
+                    context.assertTrue(barrel.record() == null, "el barril sigue indexado");
+                })
+                .createAndAdd(() -> {
+                    if (!placed[0]) {
+                        placed[0] = true;
+                        barrel.world.setBlockState(barrel.pos, Blocks.CHEST.getDefaultState());
+                        DefaultedList<ItemStack> items = DefaultedList.ofSize(27, ItemStack.EMPTY);
+                        items.set(0, new ItemStack(Items.STONE, 7));
+                        barrel.entity().readNbt(Inventories.writeNbt(new NbtCompound(), items));
+                    }
+                    barrel.expect(7);
                     barrel.close();
                 })
                 .completeIfSuccessful();

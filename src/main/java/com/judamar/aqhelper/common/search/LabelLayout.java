@@ -13,7 +13,7 @@ public final class LabelLayout {
     /** From the eye; y is up. */
     public record Direction(double x, double y, double z) {}
 
-    /** In text pixels. The label stands on the point its direction leads to. */
+    /** In text pixels. The label is centred on the point its direction leads to. */
     public record Size(int width, int height) {}
 
     private record Rect(double yaw, double pitch, double halfWidth, double halfHeight) {}
@@ -35,9 +35,8 @@ public final class LabelLayout {
             if (chosen.size() == max) break;
             Direction d = to.get(i);
             Size s = size.apply(i);
-            double halfHeight = s.height() * pixel / 2;
-            Rect rect = new Rect(Math.atan2(-d.x(), d.z()), Math.atan2(d.y(), Math.hypot(d.x(), d.z())) + halfHeight,
-                    s.width() * pixel / 2, halfHeight);
+            Rect rect = new Rect(Math.atan2(-d.x(), d.z()), Math.atan2(d.y(), Math.hypot(d.x(), d.z())),
+                    s.width() * pixel / 2, s.height() * pixel / 2);
             if (taken.stream().anyMatch(other -> overlap(rect, other))) continue;
             taken.add(rect);
             chosen.add(i);

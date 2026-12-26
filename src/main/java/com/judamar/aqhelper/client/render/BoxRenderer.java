@@ -19,6 +19,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gl.ShaderProgram;
 import net.minecraft.client.gl.VertexBuffer;
+import net.minecraft.client.render.Camera;
 import net.minecraft.client.render.BufferBuilder;
 import net.minecraft.client.render.GameRenderer;
 import net.minecraft.client.render.LightmapTextureManager;
@@ -51,7 +52,7 @@ public final class BoxRenderer {
     private static final int LABEL_LINES = 3;
     private static final int LABEL_PERIOD = 5;
     private static final int LINE = 10;
-    private static final int BACKGROUND_ALPHA = 0x40;
+    private static final int BACKGROUND_ALPHA = 0xA0;
 
     private record Line(String text, float x, int color) {}
 
@@ -147,31 +148,32 @@ public final class BoxRenderer {
 
     private static void relabel(MinecraftClient client) {
         Vec3d eye = client.player.getEyePos();
-        Vec3d look = client.player.getRotationVec(1);
+        // labels are drawn from the camera: in third person it is neither at the eye nor looking its way
+        Camera camera = client.gameRenderer.getCamera();
+        Vec3d look = Vec3d.fromPolar(camera.getPitch(), camera.getYaw());
         TextRenderer font = client.textRenderer;
         List<BoxView> near = new ArrayList<>();
-        List<Vec3d> tops = new ArrayList<>();
+        List<Vec3d> centers = new ArrayList<>();
         List<LabelLayout.Direction> directions = new ArrayList<>();
         for (BoxView view : views) {
             BlockPos pos = BlockPos.fromLong(view.anchor());
             Vec3d center = new Vec3d(pos.getX() + (view.span() == 1 ? 1 : 0.5), pos.getY() + 0.5,
                     pos.getZ() + (view.span() == 2 ? 1 : 0.5));
             if (eye.squaredDistanceTo(center) > LABEL_RANGE * LABEL_RANGE) continue;
-            Vec3d top = center.add(0, 0.6, 0);
-            Vec3d to = top.subtract(eye);
+            Vec3d to = center.subtract(camera.getPos());
             near.add(view);
-            tops.add(top);
+            centers.add(center);
             directions.add(new LabelLayout.Direction(to.x, to.y, to.z));
         }
         Map<Integer, LabelView> built = new HashMap<>();
         List<Integer> chosen = LabelLayout.choose(directions, new LabelLayout.Direction(look.x, look.y, look.z), i -> {
-            LabelView label = built.computeIfAbsent(i, key -> label(font, near.get(key), tops.get(key)));
+            LabelView label = built.computeIfAbsent(i, key -> label(font, near.get(key), centers.get(key)));
             return new LabelLayout.Size((int) (2 * label.halfWidth()) + 2, LINE * label.lines().size());
         }, MAX_LABELS);
         labels = chosen.stream().map(built::get).toList();
     }
 
-    private static LabelView label(TextRenderer font, BoxView view, Vec3d top) {
+    private static LabelView label(TextRenderer font, BoxView view, Vec3d center) {
         List<BoxViews.Label> all = view.labels();
         List<Line> lines = new ArrayList<>();
         for (BoxViews.Label label : all.subList(0, Math.min(all.size(), LABEL_LINES))) {
@@ -184,7 +186,7 @@ public final class BoxRenderer {
         }
         float halfWidth = 0;
         for (Line line : lines) halfWidth = Math.max(halfWidth, -line.x());
-        return new LabelView(top.x, top.y, top.z, halfWidth, lines);
+        return new LabelView(center.x, center.y, center.z, halfWidth, lines);
     }
 
     private static Line line(TextRenderer font, String text, int color) {
@@ -256,15 +258,16 @@ public final class BoxRenderer {
             for (int i = 0; i < labels.size(); i++) {
                 LabelView label = labels.get(i);
                 float x = label.halfWidth() + 1;
-                float top = -LINE * label.lines().size() - 1;
-                corner(quads, matrices.get(i), -x, -1);
-                corner(quads, matrices.get(i), x, -1);
+                float top = firstLine(label) - 1;
+                float bottom = -firstLine(label) - 1;
+                corner(quads, matrices.get(i), -x, bottom);
+                corner(quads, matrices.get(i), x, bottom);
                 corner(quads, matrices.get(i), x, top);
                 corner(quads, matrices.get(i), -x, top);
             }
             TEXT.end();
             for (int i = 0; i < labels.size(); i++) {
-                int y = -LINE * labels.get(i).lines().size();
+                int y = firstLine(labels.get(i));
                 for (Line line : labels.get(i).lines()) {
                     font.draw(line.text(), line.x(), y, line.color(), false, matrices.get(i), TEXT,
                             TextRenderer.TextLayerType.SEE_THROUGH, 0, LightmapTextureManager.MAX_LIGHT_COORDINATE);
@@ -274,6 +277,11 @@ public final class BoxRenderer {
         } finally {
             TEXT.end();
         }
+    }
+
+    /** The lines are centred on the label's point. */
+    private static int firstLine(LabelView label) {
+        return -LINE * label.lines().size() / 2;
     }
 
     private static void corner(VertexConsumer quads, Matrix4f matrix, float x, float y) {

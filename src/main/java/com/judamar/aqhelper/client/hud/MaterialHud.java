@@ -50,12 +50,18 @@ public final class MaterialHud {
         int top = Math.max(0, (int) (context.getScaledWindowHeight() / scale - height) / 2);
         context.getMatrices().push();
         context.getMatrices().scale(scale, scale, 1);
-        context.fill(0, top, width, top + height, BACKGROUND);
-        for (int i = 0; i < cells.size(); i++) {
-            Cell cell = cells.get(i);
-            context.drawText(client.textRenderer, cell.text(), cell.x(), top + cell.y(), cell.color(), true);
+        try {
+            // one batch: outside it every fill and every text is flushed on its own
+            context.draw(() -> {
+                context.fill(0, top, width, top + height, BACKGROUND);
+                for (int i = 0; i < cells.size(); i++) {
+                    Cell cell = cells.get(i);
+                    context.drawText(client.textRenderer, cell.text(), cell.x(), top + cell.y(), cell.color(), true);
+                }
+            });
+        } finally {
+            context.getMatrices().pop();
         }
-        context.getMatrices().pop();
     }
 
     private static void rebuild(TextRenderer font) {
