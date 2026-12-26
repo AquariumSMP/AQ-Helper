@@ -73,4 +73,12 @@ class SearchProgressTest {
         assertTrue(back.rendering());
         assertFalse(back.truncated());
     }
+
+    @Test
+    void droppedIdsLeaveTheListAndTheOrder() {
+        var p = fromList("casa", List.of(new ListEntry("mod:gone", 9, 9), new ListEntry(STONE, 5, 5)), 1, Map.of());
+        p.retainIds(id -> !id.startsWith("mod:"));
+        assertEquals(List.of(STONE), p.ids());
+        assertEquals(0, p.remaining("mod:gone"));
+    }
 }

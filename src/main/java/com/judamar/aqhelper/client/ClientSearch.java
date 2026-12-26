@@ -14,6 +14,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.registry.Registries;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.WorldSavePath;
 import org.jetbrains.annotations.Nullable;
 
 /** The search of this connection and its last answer. Client thread only. */
@@ -80,11 +81,15 @@ public final class ClientSearch {
     static void connected(MinecraftClient client) {
         var entry = client.getCurrentServerEntry();
         String key = entry != null ? entry.address
-                : client.getServer() != null ? "local-" + client.getServer().getSaveProperties().getLevelName()
+                : client.getServer() != null ? "local-"
+                        // the folder: two worlds can share their name
+                        + client.getServer().getSavePath(WorldSavePath.ROOT).normalize().getFileName()
                 : "unknown";
         try {
             progress = STORE.load(key).orElse(null);
             server = key;
+            // before anything is sent: one unknown id makes the server reject the whole search
+            if (progress != null) progress.retainIds(ClientSearch::isItem);
         } catch (RuntimeException e) {
             // the unreadable file is still in place: saving would overwrite it
             AqHelperMod.LOGGER.warn("AQ-Helper: the search progress of this server will not be saved", e);
@@ -93,6 +98,11 @@ public final class ClientSearch {
         }
         resumePending = progress != null;
         version++;
+    }
+
+    private static boolean isItem(String id) {
+        Identifier identifier = Identifier.tryParse(id);
+        return identifier != null && Registries.ITEM.containsId(identifier);
     }
 
     static void zonesArrived() {

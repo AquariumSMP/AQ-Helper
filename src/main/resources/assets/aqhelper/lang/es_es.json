@@ -22,6 +22,7 @@
   "aqhelper.gui.needs_litematica": "Hace falta Litematica para marcar una zona.",
   "aqhelper.gui.zone_row": "%s · %s · cajas: %s",
   "aqhelper.gui.search": "Buscar en storage",
+  "aqhelper.gui.search_short": "Storage",
   "aqhelper.msg.no_zones": "No hay zonas registradas. Un op puede crearlas con /aqhelper zonas.",
   "aqhelper.msg.nothing_missing": "No falta ningún material de la lista.",
   "aqhelper.msg.list_truncated": "La lista tiene más de 512 materiales. Se buscan los 512 que más faltan."

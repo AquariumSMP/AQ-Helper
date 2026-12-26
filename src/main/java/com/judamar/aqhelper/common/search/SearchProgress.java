@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 /** What one material list still needs: a snapshot, plus what the player has taken out of containers since. */
 public final class SearchProgress {
@@ -45,6 +46,12 @@ public final class SearchProgress {
 
     public List<String> ids() {
         return List.copyOf(needed.keySet());
+    }
+
+    /** Forgets the ids that fail the test, such as items of a mod that is gone. */
+    public void retainIds(Predicate<String> exists) {
+        needed.keySet().removeIf(exists.negate());
+        withdrawn.keySet().removeIf(exists.negate());
     }
 
     public long remaining(String id) {
