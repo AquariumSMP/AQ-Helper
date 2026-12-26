@@ -7,9 +7,9 @@ import com.judamar.aqhelper.common.net.Protocol;
 import com.judamar.aqhelper.common.net.ZonePackets;
 import com.judamar.aqhelper.common.storage.ZoneStore;
 import com.judamar.aqhelper.common.zone.ZoneService;
-import java.util.HashSet;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
@@ -17,6 +17,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerPlayNetworkHandler;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
 import net.minecraft.util.WorldSavePath;
@@ -26,8 +27,8 @@ public final class AqServer {
     private AqServer() {}
 
     private static ZoneService service;
-    /** Players that said hello; only touched on the server thread. */
-    private static final Set<UUID> clients = new HashSet<>();
+    /** Connections that said hello, by player; only touched on the server thread. */
+    private static final Map<UUID, ServerPlayNetworkHandler> clients = new HashMap<>();
 
     public static void init() {
         ServerLifecycleEvents.SERVER_STARTING.register(server -> service = new ZoneService(new ZoneStore(
@@ -38,7 +39,8 @@ public final class AqServer {
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             UUID id = handler.player.getUuid();
-            server.execute(() -> clients.remove(id));
+            // only this connection: a newer one of the same player stays
+            server.execute(() -> clients.remove(id, handler));
         });
 
         // The request body is ignored on purpose: a malformed hello must not be able to throw here.
@@ -47,8 +49,8 @@ public final class AqServer {
             reply.writeVarInt(Protocol.VERSION);
             sender.sendPacket(Protocol.HANDSHAKE, reply);
             server.execute(() -> {
-                clients.add(player.getUuid());
-                sendZones(player);
+                // once per connection: a repeated hello must not resend the list
+                if (clients.put(player.getUuid(), handler) != handler) sendZones(player);
             });
         });
 
@@ -92,7 +94,7 @@ public final class AqServer {
     }
 
     private static void broadcastZones(MinecraftServer server) {
-        for (UUID id : clients) {
+        for (UUID id : clients.keySet()) {
             ServerPlayerEntity player = server.getPlayerManager().getPlayer(id);
             if (player != null) sendZones(player);
         }
