@@ -94,7 +94,7 @@ Sea Lantern    96   no hay en hall ni bulk
 ## Reglas de los datos
 
 - **Cantidad necesaria al pulsar el botón:** `(multiplicador - 1) * total + faltante - lo que lleva el jugador`. Lo que lleva incluye el contenido de los shulkers de su inventario. El HUD propio de Litematica puede mostrar otro número, porque no resta el inventario.
-- **Descuento al recoger [usuario]:** todo lo que el jugador saca de un contenedor de las zonas se descuenta y sigue descontado aunque después lo deje en la obra. Si lo devuelve a un contenedor de las zonas, vuelve a sumar. Se mide comparando el inventario, con el contenido de sus shulkers, al abrir y al cerrar el contenedor. Un shulker colocado en el suelo que se rompe y se recoge no cuenta como recogido del storage. Lo que se saca de un shulker que el propio jugador colocó en esa sesión tampoco cuenta, porque ya se descontó al sacar el shulker del cofre.
+- **Descuento al recoger [usuario]:** todo lo que el jugador saca de un contenedor de las zonas se descuenta y sigue descontado aunque después lo deje en la obra. Si lo devuelve a un contenedor de las zonas, vuelve a sumar, sin pasar nunca de lo que pedía la lista al empezar. Se mide comparando el inventario, con el contenido de sus shulkers, al abrir y al cerrar el contenedor. Un shulker colocado en el suelo que se rompe y se recoge no cuenta como recogido del storage. Lo que se saca de un shulker que el propio jugador colocó en esa sesión tampoco cuenta, porque ya se descontó al sacar el shulker del cofre.
 - **Copia de la lista:** se toma al pulsar el botón y dura hasta pulsarlo otra vez, que empieza de cero. Sobrevive a cambios de dimensión y a reconectar. La lista y lo ya recogido se guardan en un archivo del cliente, por servidor, para no perder el avance al cerrar el juego. **[propuesta]**
 - **Emparejamiento:** por id de item, sin NBT. Las material lists de bloques no necesitan más.
 - **Contenedores:** cofres, cofres trampa, barriles y shulkers colocados. Las hoppers se excluyen porque los items de los filtros darían resultados falsos.
@@ -143,7 +143,7 @@ Cero costo absoluto no existe, así que el compromiso son topes medidos:
 
 La geometría de las cajas se construye una vez y se rehace solo cuando cambian los resultados.
 
-La consecuencia del tope del servidor es que la primera lectura de un storage muy grande tarda. Con 2000 cofres dobles llenos de shulkers se estiman entre 15 y 30 segundos, sin medir todavía; el máximo aceptado es 60. Lo más cercano aparece primero y el HUD muestra el progreso.
+La consecuencia del tope del servidor es que la primera lectura de un storage muy grande tarda. Con 2000 cofres dobles llenos de shulkers se midieron entre 7 y 13 segundos; el máximo aceptado es 60. El tope de 1 ms por tick no se cumple en los primeros ticks de la primera búsqueda después de arrancar el servidor, ni siempre después con el equipo ocupado: las cifras están en el README. Lo más cercano aparece primero y el HUD muestra el progreso.
 
 ## Pruebas
 
