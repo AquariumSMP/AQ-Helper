@@ -9,6 +9,7 @@ import com.judamar.aqhelper.common.search.HudRows;
 import com.judamar.aqhelper.common.search.ListOverlay;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.WeakHashMap;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.registry.Registries;
@@ -23,6 +24,8 @@ public final class LitematicaHud {
 
     private static final PerfLog PERF = new PerfLog("litematica hud");
     private static final ListOverlay<Item> OVERLAY = new ListOverlay<>();
+    /** Parsing a new translatable name every frame is slow. ItemStack has no equals: keys compare by identity. */
+    private static final Map<ItemStack, Text> ROWS = new WeakHashMap<>();
     private static int builtVersion = -1;
     private static Language builtLanguage;
     /** Time spent since the last begin, that is, in the previous frame. */
@@ -48,7 +51,8 @@ public final class LitematicaHud {
     public static Text row(ItemStack stack, Text name) {
         long start = PerfLog.ENABLED ? System.nanoTime() : 0;
         String state = OVERLAY.row(stack.getItem());
-        Text row = state.isEmpty() ? name : Text.literal(name.getString() + state);
+        Text row = state.isEmpty() ? name
+                : ROWS.computeIfAbsent(stack, key -> Text.literal(name.getString() + state));
         if (PerfLog.ENABLED) spent += System.nanoTime() - start;
         return row;
     }
@@ -79,6 +83,7 @@ public final class LitematicaHud {
         String title = percent < 100 ? text(Msg.HUD_PROGRESS, percent)
                 : restock[0] > 0 ? text(Msg.HUD_RESTOCK_COUNT, restock[0]) : "";
         OVERLAY.set(states, title.isEmpty() ? "" : Formatting.RESET + " · " + title);
+        ROWS.clear();
     }
 
     private static String text(String key, Object... args) {
