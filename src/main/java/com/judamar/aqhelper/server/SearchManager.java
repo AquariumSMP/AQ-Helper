@@ -38,8 +38,8 @@ import org.jetbrains.annotations.Nullable;
 
 /** The active searches of all players over one shared reader. Everything runs on the server thread. */
 public final class SearchManager {
-    // under half of the 1 ms limit: the last step overshoots it, and so does whatever interrupts the thread
-    public static final long BUDGET_NANOS = 450_000;
+    // under a third of the 1 ms limit: the last step overshoots it, and so does whatever interrupts the thread
+    public static final long BUDGET_NANOS = 300_000;
     public static final long REQUEST_GAP_MILLIS = 1000;
     public static final int SEND_INTERVAL = 20;
     /** How long the reader keeps its index after the last search ends. */

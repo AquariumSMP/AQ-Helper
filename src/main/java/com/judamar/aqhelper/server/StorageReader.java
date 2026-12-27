@@ -63,7 +63,7 @@ public final class StorageReader {
     public static final int DIRTY_INTERVAL = 10;
     public static final int MAX_DISK_READS = 4;
     public static final int BATCH_SIZE = 32;
-    public static final int MAX_BATCHES = 4;
+    public static final int MAX_BATCHES = 1;
     /** Ticks before a chunk just unloaded is read from disk: C2ME saves it some time later. */
     public static final int UNLOAD_WAIT = 40;
 

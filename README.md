@@ -129,26 +129,39 @@ El índice del storage solo está en memoria y se rehace con la siguiente búsqu
 2000 cofres dobles (4000 mitades con 27 shulkers de 27 stacks), 512 materiales buscados, chunks cargados, ticks a
 50 ms. Servidor de pruebas en un equipo de 4 hilos con otro juego abierto. Los shulkers se abren fuera del hilo del
 servidor. "Un item" es un solo tipo de item por shulker, como en un storage ordenado; "mixed" es un item distinto en
-cada stack.
+cada stack. Cada ejecución hace dos búsquedas seguidas en la misma JVM, las dos desde un índice vacío.
+
+Primera búsqueda después de arrancar el servidor:
 
 | | un item 1 | un item 2 | un item 3 | mixed 1 | mixed 2 |
 |---|---|---|---|---|---|
-| Primera lectura, en ticks (máximo aceptado: 1200) | 145 (7 s) | 175 (9 s) | 135 (7 s) | 118 (6 s) | 129 (6 s) |
-| Mediana por tick mientras lee | 0,47 ms | 0,47 ms | 0,47 ms | 0,47 ms | 0,47 ms |
-| Media por tick mientras lee | 0,63 ms | 0,68 ms | 0,67 ms | 0,86 ms | 0,84 ms |
-| Percentil 99 mientras lee (tope: 1 ms) | 4,2 ms | 5,3 ms | 5,4 ms | 6,9 ms | 14,1 ms |
-| Tick máximo | 5,3 ms | 5,3 ms | 5,6 ms | 9,6 ms | 16,0 ms |
-| Ticks de más de 1 ms | 13 de 285 | 16 de 294 | 17 de 264 | 24 de 338 | 12 de 369 |
-| Cambio visto en, como mucho (tope: 20 ticks) | 17 | 20 | 15 | 34 | 37 |
+| Primera lectura, en ticks (máximo aceptado: 1200) | 258 (13 s) | 245 (12 s) | 237 (12 s) | 225 (11 s) | 235 (12 s) |
+| Mediana por tick mientras lee | 0,32 ms | 0,32 ms | 0,31 ms | 0,31 ms | 0,32 ms |
+| Percentil 99 mientras lee | 3,4 ms | 3,4 ms | 6,5 ms | 4,2 ms | 3,4 ms |
+| Percentil 99 de todos los ticks | 2,5 ms | 1,9 ms | 1,8 ms | 1,5 ms | 2,3 ms |
+| Tick máximo | 5,4 ms | 10,6 ms | 11,3 ms | 6,8 ms | 5,5 ms |
+| Ticks de más de 1 ms | 9 de 374 | 8 de 375 | 8 de 364 | 10 de 473 | 19 de 474 |
+| Cambio visto en, como mucho (tope: 40 ticks, 2 s) | 16 | 16 | 20 | 36 | 35 |
 
-**El tope de 1 ms por tick no se cumple en todos los ticks, ni en el percentil 99 de la primera lectura.** Los ticks
-más lentos son los primeros de la primera búsqueda después de arrancar (empezar la búsqueda, el primer contenedor, el
-primer envío al worker), con la JVM todavía sin compilar ese código. La lectura dura tan poco que esos pocos ticks ya
-pasan del 1 %. En la mayoría de los demás que pasan de 1 ms, el hilo del servidor usó mucho menos tiempo de CPU que el
-transcurrido (otros procesos, los workers o el recolector de basura).
+Las búsquedas siguientes:
 
-Con un item distinto en cada stack, además, un cambio tarda hasta 37 ticks en verse: armar el resultado de 512
-materiales sobre ese contenido tarda cientos de milisegundos en su worker.
+| | un item 1 | un item 2 | un item 3 | mixed 1 | mixed 2 |
+|---|---|---|---|---|---|
+| Primera lectura, en ticks (máximo aceptado: 1200) | 147 (7 s) | 145 (7 s) | 147 (7 s) | 150 (7 s) | 153 (8 s) |
+| Mediana por tick mientras lee | 0,30 ms | 0,30 ms | 0,30 ms | 0,30 ms | 0,30 ms |
+| Percentil 99 mientras lee (tope: 1 ms) | 0,84 ms | 0,74 ms | 1,15 ms | 1,44 ms | 1,46 ms |
+| Percentil 99 de todos los ticks (tope: 1 ms) | 0,72 ms | 0,61 ms | 0,95 ms | 1,42 ms | 0,92 ms |
+| Tick máximo | 1,0 ms | 0,9 ms | 2,0 ms | 1,9 ms | 1,5 ms |
+| Ticks de más de 1 ms | 1 de 284 | 0 de 284 | 2 de 284 | 7 de 384 | 3 de 389 |
+| Cambio visto en, como mucho (tope: 40 ticks, 2 s) | 16 | 16 | 16 | 30 | 32 |
+
+**El tope de 1 ms por tick no se cumple en los primeros ticks de la primera búsqueda después de arrancar (máximo medido:
+11,3 ms), con la JVM todavía sin compilar ese código.** En las búsquedas siguientes tampoco se cumple siempre: el
+percentil 99 mientras lee pasa de 1 ms en una de las tres ejecuciones de un item y en las dos mixed. En una medición
+aparte, esos ticks eran unos 0,3 ms de trabajo del mod y el resto el hilo del servidor esperando una CPU libre, sin
+recolector de basura.
+
+Con un item distinto en cada stack un cambio tarda hasta 36 ticks (1,8 s) en verse.
 
 ### Cliente
 

@@ -185,23 +185,33 @@ public class StaleDataGameTest implements FabricGameTest {
 
     // the count tests keep their chunk loaded: a save left pending by C2ME upsets the next unload test
 
-    /** The first result is held on its worker while the chest changes and is read again. */
+    /** The first result is held on its worker while the chest changes and is snapshotted again. */
     @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_count_change", tickLimit = 200)
     public void anOlderCountNeverReplacesANewerOne(TestContext context) {
         Barrel barrel = new Barrel(context, 1700);
         Gate gate = new Gate(false);
         barrel.entity().setStack(1, gate.shulker());
+        boolean[] done = {false};
+        boolean[] ready = {false};
         context.createTimedTaskRunner()
                 .createAndAdd(() -> {
-                    barrel.tickUntil(gate::entered);
-                    context.assertTrue(!barrel.complete() && barrel.record() == null, "leído con un lote en vuelo");
-                    barrel.entity().removeStack(1);
-                    barrel.entity().setStack(0, new ItemStack(Items.STONE, 32));
-                    barrel.tickUntil(() -> barrel.holds(32));
-                    context.assertTrue(barrel.complete(), "lectura incompleta");
-                    gate.open();
-                    barrel.settle();
-                    barrel.expect(32);
+                    if (!done[0]) {
+                        done[0] = true;
+                        barrel.tickUntil(gate::entered);
+                        context.assertTrue(!barrel.complete() && barrel.record() == null, "leído con un lote en vuelo");
+                        barrel.entity().removeStack(1);
+                        barrel.entity().setStack(0, new ItemStack(Items.STONE, 32));
+                        // the newer snapshot waits for the only worker slot
+                        for (int i = 0; i <= StorageReader.DIRTY_INTERVAL; i++) barrel.tickReader();
+                        gate.open();
+                        barrel.tickUntil(() -> {
+                            context.assertTrue(!barrel.holds(1), "se aplicó el recuento anterior al cambio");
+                            return barrel.holds(32);
+                        });
+                        context.assertTrue(barrel.complete(), "lectura incompleta");
+                        ready[0] = true;
+                    }
+                    context.assertTrue(ready[0], "el montaje no terminó");
                     barrel.reader.stop();
                 })
                 .completeIfSuccessful();
@@ -212,16 +222,23 @@ public class StaleDataGameTest implements FabricGameTest {
         Barrel barrel = new Barrel(context, 1900);
         Gate gate = new Gate(false);
         barrel.entity().setStack(1, gate.shulker());
+        boolean[] done = {false};
+        boolean[] ready = {false};
         context.createTimedTaskRunner()
                 .createAndAdd(() -> {
-                    barrel.tickUntil(gate::entered);
-                    context.assertTrue(!barrel.complete(), "completa con un lote en vuelo");
-                    barrel.entity().clear();
-                    barrel.world.setBlockState(barrel.pos, Blocks.AIR.getDefaultState());
-                    barrel.tickUntil(barrel::complete);
-                    gate.open();
-                    barrel.settle();
-                    context.assertTrue(barrel.record() == null, "el barril volvió: " + barrel.record());
+                    if (!done[0]) {
+                        done[0] = true;
+                        barrel.tickUntil(gate::entered);
+                        context.assertTrue(!barrel.complete(), "completa con un lote en vuelo");
+                        barrel.entity().clear();
+                        barrel.world.setBlockState(barrel.pos, Blocks.AIR.getDefaultState());
+                        barrel.tickUntil(barrel::complete);
+                        gate.open();
+                        barrel.settle();
+                        context.assertTrue(barrel.record() == null, "el barril volvió: " + barrel.record());
+                        ready[0] = true;
+                    }
+                    context.assertTrue(ready[0], "el montaje no terminó");
                     barrel.reader.stop();
                 })
                 .completeIfSuccessful();
@@ -232,17 +249,24 @@ public class StaleDataGameTest implements FabricGameTest {
         Barrel barrel = new Barrel(context, 2100);
         Gate gate = new Gate(true);
         barrel.entity().setStack(1, gate.shulker());
+        boolean[] done = {false};
+        boolean[] ready = {false};
         context.createTimedTaskRunner()
                 .createAndAdd(() -> {
-                    barrel.tickUntil(gate::entered);
-                    // one dirty interval passes before the repeated read
-                    for (int i = 0; i < 3; i++) {
-                        sleep();
-                        barrel.tickReader();
+                    if (!done[0]) {
+                        done[0] = true;
+                        barrel.tickUntil(gate::entered);
+                        // one dirty interval passes before the repeated read
+                        for (int i = 0; i < 3; i++) {
+                            sleep();
+                            barrel.tickReader();
+                        }
+                        context.assertTrue(!barrel.complete(), "completa con un contenedor sin contar");
+                        barrel.tickUntil(barrel::complete);
+                        barrel.expect(1);
+                        ready[0] = true;
                     }
-                    context.assertTrue(!barrel.complete(), "completa con un contenedor sin contar");
-                    barrel.tickUntil(barrel::complete);
-                    barrel.expect(1);
+                    context.assertTrue(ready[0], "el montaje no terminó");
                     barrel.reader.stop();
                 })
                 .completeIfSuccessful();
