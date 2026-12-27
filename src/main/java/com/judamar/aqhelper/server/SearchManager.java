@@ -206,10 +206,6 @@ public final class SearchManager {
             }
             ids.add(Registries.ITEM.getId(item).toString());
         }
-        if (items.isEmpty()) {
-            AqHelperMod.LOGGER.warn("AQ-Helper: rejected search without a known item");
-            return;
-        }
         client.search = new Search(packet.searchId(), ids);
         searching.add(id);
         paused = false;

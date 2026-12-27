@@ -77,10 +77,6 @@ public class SearchManagerGameTest implements FabricGameTest {
     @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_search_stop", tickLimit = 20000)
     public void stoppingTheLastSearchPausesAndThenStopsTheReader(TestContext context) {
         Setup setup = new Setup(context);
-        setup.search(Items.AIR);
-        setup.manager.tick();
-        context.assertTrue(StorageReader.active == null, "se aceptó una búsqueda de aire");
-        setup.now += 1000;
         setup.search(Items.STONE);
         context.assertTrue(StorageReader.active == null, "request arrancó el lector fuera del tick");
         setup.manager.tick();
@@ -112,6 +108,18 @@ public class SearchManagerGameTest implements FabricGameTest {
                     context.assertTrue(setup.sent() != null, "búsqueda rechazada");
                     List<Long> hall = setup.sent().totals().stream().map(ResultPacket.Total::hallLoose).toList();
                     context.assertTrue(hall.equals(List.of(0L, 5L, 0L)), "esperado 0, 5, 0: " + hall);
+                    setup.close();
+                })
+                .completeIfSuccessful();
+    }
+
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_search_only_unknown", tickLimit = 20000)
+    public void onlyItemsTheServerLacksGetAnAnswer(TestContext context) {
+        Setup setup = new Setup(context);
+        setup.manager.request(setup.player, new SearchPacket(1, List.of(Registries.ITEM.size() + 1000)));
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> {
+                    setup.expectHallLoose(0);
                     setup.close();
                 })
                 .completeIfSuccessful();
