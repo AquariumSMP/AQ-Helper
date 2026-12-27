@@ -41,7 +41,6 @@ public final class MaterialHud {
     private static final int GAP = 8;
     private static final int LINE = 10;
     private static final int WHITE = 0xFFFFFF;
-    private static final int YELLOW = 0xFFFF55;
     private static final int BACKGROUND = 0xA0000000;
 
     private record Cell(String text, int x, int y, int color) {}
@@ -180,32 +179,37 @@ public final class MaterialHud {
 
         line(font, text(Msg.HUD_TITLE, progress.name()));
         if (result != null) {
-            int pending = result.hall().pending() + result.bulk().pending();
-            int total = result.hall().total() + result.bulk().total();
-            int read = result.hall().read() + result.bulk().read();
-            if (pending > 0) line(font, text(Msg.HUD_PROGRESS, read * 100 / total));
+            int percent = HudRows.readPercent(result);
+            if (percent < 100) line(font, text(Msg.HUD_PROGRESS, percent));
             int unreadable = result.hall().unreadable() + result.bulk().unreadable();
             if (unreadable > 0) line(font, text(Msg.HUD_UNREADABLE, unreadable));
         }
 
-        List<HudRows.Row> rows = HudRows.build(progress, result);
-        if (rows.isEmpty()) line(font, text(Msg.HUD_DONE));
-        List<HudRows.Row> shown = rows.subList(0, Math.min(rows.size(), HudRows.MAX_ROWS));
-        List<String> names = shown.stream()
+        HudRows.Panel panel = HudRows.list(progress, result);
+        List<HudRows.Row> rows = panel.rows();
+        if (rows.isEmpty() && panel.none() == 0) line(font, text(Msg.HUD_DONE));
+        List<String> names = rows.stream()
                 .map(row -> Registries.ITEM.get(new Identifier(row.itemId())).getDefaultStack().getName().getString()).toList();
         int amountX = PAD + names.stream().mapToInt(font::getWidth).max().orElse(0) + GAP;
-        int detailX = amountX
-                + shown.stream().mapToInt(row -> font.getWidth(Long.toString(row.remaining()))).max().orElse(0) + GAP;
-        for (int i = 0; i < shown.size(); i++) {
-            HudRows.Row row = shown.get(i);
+        // the amounts end where this one does
+        int amountEnd = amountX
+                + rows.stream().mapToInt(row -> font.getWidth(Long.toString(row.amount()))).max().orElse(0);
+        for (int i = 0; i < rows.size(); i++) {
+            HudRows.Status status = rows.get(i).status();
+            String amount = Long.toString(rows.get(i).amount());
             cell(font, names.get(i), PAD, WHITE);
-            cell(font, Long.toString(row.remaining()), amountX, WHITE);
-            cell(font, text(row.key(), row.args().toArray()), detailX,
-                    row.key().equals(Msg.HUD_RESTOCK) ? YELLOW : WHITE);
+            cell(font, amount, amountEnd - font.getWidth(amount), WHITE);
+            cell(font, text(status.key(), status.args().toArray()), amountEnd + GAP, status.color().getColorValue());
             height += LINE;
         }
 
-        if (rows.size() > shown.size()) line(font, text(Msg.HUD_MORE, rows.size() - shown.size()));
+        if (panel.hidden() > 0) {
+            String restock = panel.hiddenRestock() > 0
+                    ? " · " + text(Msg.HUD_RESTOCK_COUNT, panel.hiddenRestock()) : "";
+            line(font, text(Msg.HUD_MORE, panel.hidden()) + restock);
+        }
+        if (panel.none() == 1) line(font, text(Msg.HUD_NONE_ONE));
+        if (panel.none() > 1) line(font, text(Msg.HUD_NONE_MANY, panel.none()));
         if (result != null && result.trimmed()) line(font, text(Msg.HUD_TRIMMED, result.containers().size()));
         height += PAD - 1;
     }

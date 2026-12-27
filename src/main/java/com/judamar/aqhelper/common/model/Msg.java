@@ -37,13 +37,18 @@ public final class Msg {
     public static final String NOTHING_MISSING = "aqhelper.msg.nothing_missing";
     public static final String LIST_TRUNCATED = "aqhelper.msg.list_truncated";
 
-    public static final String HUD_HALL_ONE = "aqhelper.hud.hall_one";
-    public static final String HUD_HALL_MANY = "aqhelper.hud.hall_many";
-    public static final String HUD_HALL_SHULKER = "aqhelper.hud.hall_shulker";
+    public static final String HUD_CHEST = "aqhelper.hud.chest";
+    public static final String HUD_CHESTS = "aqhelper.hud.chests";
+    public static final String HUD_PLACE = "aqhelper.hud.place";
+    public static final String HUD_PLACE_MORE = "aqhelper.hud.place_more";
     public static final String HUD_RESTOCK = "aqhelper.hud.restock";
-    public static final String HUD_MISSING = "aqhelper.hud.missing";
+    public static final String HUD_RESTOCK_COUNT = "aqhelper.hud.restock_count";
+    public static final String HUD_ONLY = "aqhelper.hud.only";
     public static final String HUD_NONE = "aqhelper.hud.none";
     public static final String HUD_READING = "aqhelper.hud.reading";
+    public static final String HUD_PICKED = "aqhelper.hud.picked";
+    public static final String HUD_NONE_ONE = "aqhelper.hud.none_one";
+    public static final String HUD_NONE_MANY = "aqhelper.hud.none_many";
     public static final String HUD_UNREADABLE = "aqhelper.hud.unreadable";
     public static final String HUD_UNREAD = "aqhelper.hud.unread";
     public static final String HUD_TITLE = "aqhelper.hud.title";

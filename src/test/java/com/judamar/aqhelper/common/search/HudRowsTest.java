@@ -1,100 +1,138 @@
 package com.judamar.aqhelper.common.search;
 
+import static net.minecraft.util.Formatting.GOLD;
+import static net.minecraft.util.Formatting.GRAY;
+import static net.minecraft.util.Formatting.GREEN;
+import static net.minecraft.util.Formatting.RED;
+import static net.minecraft.util.Formatting.YELLOW;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.judamar.aqhelper.common.index.Progress;
 import com.judamar.aqhelper.common.model.Msg;
 import com.judamar.aqhelper.common.net.ResultPacket;
+import com.judamar.aqhelper.common.search.HudRows.Group;
+import com.judamar.aqhelper.common.search.HudRows.Status;
 import com.judamar.aqhelper.common.search.SearchProgress.ListEntry;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
+import net.minecraft.util.Formatting;
 import org.junit.jupiter.api.Test;
 
 class HudRowsTest {
     private static final String STONE = "minecraft:stone";
-    private static final String DIRT = "minecraft:dirt";
     private static final Progress FULL = new Progress(4, 4, 0);
 
-    private static SearchProgress list(long stone, long dirt) {
-        return SearchProgress.fromList("casa",
-                List.of(new ListEntry(STONE, stone, stone), new ListEntry(DIRT, dirt, dirt)), 1, Map.of());
+    /** A list of the given ids and missing amounts, in the order of the ids of the result. */
+    private static SearchProgress progress(Object... idsAndAmounts) {
+        List<ListEntry> entries = new ArrayList<>();
+        for (int i = 0; i < idsAndAmounts.length; i += 2) {
+            long n = ((Number) idsAndAmounts[i + 1]).longValue();
+            entries.add(new ListEntry((String) idsAndAmounts[i], n, n));
+        }
+        return SearchProgress.fromList("casa", entries, 1, Map.of());
     }
 
-    private static ResultPacket result(List<String> hallNames, ResultPacket.Total... totals) {
-        return new ResultPacket(1, "minecraft:overworld", false, FULL, FULL, hallNames, List.of(totals), List.of());
+    private static ResultPacket result(List<String> hallNames, Progress bulkRead, List<ResultPacket.Total> totals) {
+        return new ResultPacket(1, "minecraft:overworld", false, FULL, bulkRead, hallNames, totals, List.of());
     }
 
-    private static ResultPacket.Total hall(long loose, long nested, Integer... halls) {
-        return new ResultPacket.Total(loose, nested, 0, 2,
-                Stream.of(halls).map(i -> new ResultPacket.HallAmount(i, loose + nested)).toList());
+    private static ResultPacket.Total total(long loose, long nested, long bulk, int containers, long... perHall) {
+        List<ResultPacket.HallAmount> halls = new ArrayList<>();
+        for (int i = 0; i < perHall.length; i++) halls.add(new ResultPacket.HallAmount(i, perHall[i]));
+        return new ResultPacket.Total(loose, nested, bulk, containers, halls);
     }
 
-    @Test
-    void completedMaterialsAreHidden() {
-        var p = list(100, 50);
-        p.recordContainer(Map.of(), Map.of(STONE, 100L));
-        var rows = HudRows.build(p, null);
-        assertEquals(List.of(DIRT), rows.stream().map(HudRows.Row::itemId).toList());
+    private static Status status(List<String> hallNames, ResultPacket.Total total, Progress bulkRead) {
+        return HudRows.states(progress(STONE, 128), result(hallNames, bulkRead, List.of(total))).get(STONE);
     }
 
-    @Test
-    void rowsAreSortedByRemaining() {
-        var p = list(100, 50);
-        p.recordContainer(Map.of(), Map.of(STONE, 80L));
-        // the totals keep the order of the ids, not the order of the rows
-        var rows = HudRows.build(p, result(List.of("Norte"), hall(20, 0, 0), hall(50, 0, 0)));
-        assertEquals(List.of(DIRT, STONE), rows.stream().map(HudRows.Row::itemId).toList());
-        assertEquals(List.of(50L, 20L), rows.stream().map(HudRows.Row::remaining).toList());
-        assertEquals(Msg.HUD_HALL_MANY, rows.get(0).key());
-        assertEquals(List.of("hall", 2), rows.get(0).args());
-    }
-
-    @Test
-    void onlyNestedSaysInsideShulker() {
-        var row = HudRows.build(list(100, 0), result(List.of("Norte"), hall(0, 100, 0))).get(0);
-        assertEquals(Msg.HUD_HALL_SHULKER, row.key());
-        assertEquals(List.of("hall"), row.args());
+    private static void assertStatus(Formatting color, String key, List<Object> args, ResultPacket.Total total,
+            Progress bulkRead) {
+        Status status = status(List.of("Norte"), total, bulkRead);
+        assertEquals(color, status.color(), key);
+        assertEquals(key, status.key());
+        assertEquals(args, status.args());
     }
 
     @Test
-    void hallNamesAppearWithSeveralHalls() {
-        var row = HudRows.build(list(100, 0), result(List.of("Norte", "Sur"), hall(100, 0, 0, 1))).get(0);
-        assertEquals("hall Norte, Sur", row.args().get(0));
+    void eachStateHasItsTextAndColour() {
+        assertStatus(GREEN, Msg.HUD_CHEST, List.of(), total(128, 0, 0, 1), FULL);
+        assertStatus(GREEN, Msg.HUD_CHESTS, List.of(6), total(1, 200, 0, 6), FULL);
+        assertStatus(GOLD, Msg.HUD_CHESTS, List.of(2), total(0, 128, 0, 2), FULL);
+        assertStatus(YELLOW, Msg.HUD_RESTOCK, List.of(64L), total(64, 0, 500, 1), FULL);
+        assertStatus(RED, Msg.HUD_ONLY, List.of(64L), total(64, 0, 0, 1), FULL);
+        assertStatus(RED, Msg.HUD_NONE, List.of(), total(0, 0, 0, 0), FULL);
+        assertStatus(GRAY, Msg.HUD_READING, List.of(), total(64, 0, 500, 1), new Progress(4, 2, 0));
+        assertStatus(GRAY, Msg.HUD_UNREAD, List.of(), total(64, 0, 500, 1), new Progress(4, 3, 1));
     }
 
     @Test
-    void oneHallHasNoName() {
-        var row = HudRows.build(list(100, 0), result(List.of("Norte"), hall(100, 0, 0))).get(0);
-        assertEquals("hall", row.args().get(0));
+    void severalHallsNameThePlace() {
+        List<String> names = List.of("hdd11", "concretera");
+        Status one = status(names, total(600, 0, 0, 3, 100, 500), FULL);
+        assertEquals(Msg.HUD_PLACE, one.key());
+        assertEquals(List.of("concretera"), one.args());
+        Status more = status(names, total(160, 0, 0, 3, 100, 60), FULL);
+        assertEquals(Msg.HUD_PLACE_MORE, more.key());
+        assertEquals(List.of("hdd11", 1), more.args());
+    }
+
+    @Test
+    void aTotalWithoutHallsFallsBackToChests() {
+        assertEquals(Msg.HUD_CHEST, status(List.of("Norte", "Sur"), total(128, 0, 0, 1), FULL).key());
+    }
+
+    @Test
+    void orderFollowsTheState() {
+        var p = progress("m:d", 900, "m:b", 500, "m:c", 300, "m:a", 10);
+        var panel = HudRows.list(p, result(List.of("Norte"), FULL, List.of(total(0, 0, 0, 0),
+                total(64, 0, 0, 1), total(0, 0, 500, 0), total(10, 0, 0, 1))));
+        assertEquals(List.of("m:b", "m:a", "m:c"), panel.rows().stream().map(HudRows.Row::itemId).toList());
+        assertEquals(List.of(500L, 10L, 300L), panel.rows().stream().map(HudRows.Row::amount).toList());
+        assertEquals(1, panel.none());
+        assertEquals(0, panel.hidden());
+    }
+
+    @Test
+    void hiddenRestockIsCounted() {
+        List<Object> entries = new ArrayList<>();
+        List<ResultPacket.Total> totals = new ArrayList<>();
+        for (int i = 0; i < 19; i++) {
+            entries.add("m:" + i);
+            entries.add(100 - i);
+            totals.add(i < 16 ? total(100, 0, 0, 1) : total(0, 0, 500, 0));
+        }
+        var panel = HudRows.list(progress(entries.toArray()), result(List.of("Norte"), FULL, totals));
+        assertEquals(15, panel.rows().size());
+        assertEquals(4, panel.hidden());
+        assertEquals(3, panel.hiddenRestock());
+    }
+
+    @Test
+    void pickedMaterialsOnlyShowInTheStates() {
+        var p = progress(STONE, 128);
+        p.recordContainer(Map.of(), Map.of(STONE, 128L));
+        var result = result(List.of("Norte"), FULL, List.of(total(0, 0, 0, 0)));
+        assertEquals(new Status(Group.DONE, GRAY, Msg.HUD_PICKED, List.of()), HudRows.states(p, result).get(STONE));
+        assertTrue(HudRows.list(p, result).rows().isEmpty());
     }
 
     @Test
     void withoutResultsEverythingIsReading() {
-        var rows = HudRows.build(list(100, 50), null);
-        assertEquals(List.of(Msg.HUD_READING, Msg.HUD_READING), rows.stream().map(HudRows.Row::key).toList());
-        assertEquals(List.of("hall", 0L), rows.get(0).args());
-    }
-
-    private static HudRows.Row only(long hallLoose, long bulk, Progress hallRead, Progress bulkRead) {
-        var totals = List.of(new ResultPacket.Total(hallLoose, 0, bulk, 1, List.of(new ResultPacket.HallAmount(0, hallLoose))));
-        var result = new ResultPacket(1, "minecraft:overworld", false, hallRead, bulkRead, List.of("Norte"), totals,
-                List.of());
-        return HudRows.build(list(1200, 0), result).get(0);
-    }
-
-    private static void assertRow(String key, List<Object> args, HudRows.Row row) {
-        assertEquals(key, row.key());
-        assertEquals(args, row.args());
+        var rows = HudRows.list(progress(STONE, 128), null).rows();
+        assertEquals(new Status(Group.UNREAD, GRAY, Msg.HUD_READING, List.of()), rows.get(0).status());
     }
 
     @Test
-    void eachStateCarriesItsArguments() {
-        assertRow(Msg.HUD_HALL_ONE, List.of("hall"), only(1200, 0, FULL, FULL));
-        assertRow(Msg.HUD_RESTOCK, List.of("hall", 300L, 500L, 500L), only(300, 500, FULL, FULL));
-        assertRow(Msg.HUD_MISSING, List.of("hall", 300L, 900L), only(300, 0, FULL, FULL));
-        assertRow(Msg.HUD_NONE, List.of(), only(0, 0, FULL, FULL));
-        assertRow(Msg.HUD_READING, List.of("hall", 300L), only(300, 500, FULL, new Progress(4, 2, 0)));
-        assertRow(Msg.HUD_UNREAD, List.of(), only(300, 500, new Progress(4, 3, 1), FULL));
+    void percentCoversBothTypes() {
+        assertEquals(0, HudRows.readPercent(null));
+        assertEquals(75, HudRows.readPercent(percent(new Progress(4, 2, 0))));
+        assertEquals(100, HudRows.readPercent(percent(new Progress(4, 3, 1))));
+    }
+
+    private static ResultPacket percent(Progress hallRead) {
+        return new ResultPacket(1, "minecraft:overworld", false, hallRead, FULL, List.of(), List.of(), List.of());
     }
 }

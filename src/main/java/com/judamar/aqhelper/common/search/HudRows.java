@@ -4,51 +4,86 @@ import com.judamar.aqhelper.common.model.Msg;
 import com.judamar.aqhelper.common.net.ResultPacket;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import net.minecraft.util.Formatting;
 import org.jetbrains.annotations.Nullable;
 
-/** The rows of the material list, as translation keys and their arguments. */
+/** The state of each material, as translation keys and their arguments, and the rows of the list. */
 public final class HudRows {
     public static final int MAX_ROWS = 15;
 
     private HudRows() {}
 
-    public record Row(String itemId, long remaining, String key, List<Object> args) {}
+    /** In the order of the list. */
+    public enum Group { HALL, RESTOCK, UNREAD, NONE, DONE }
 
-    /** Every open material, most remaining first. result is null until the server answers. */
-    public static List<Row> build(SearchProgress progress, @Nullable ResultPacket result) {
+    public record Status(Group group, Formatting color, String key, List<Object> args) {}
+
+    public record Row(String itemId, long amount, Status status) {}
+
+    /** none counts the materials that are nowhere; they have no row. */
+    public record Panel(List<Row> rows, int hidden, int hiddenRestock, int none) {}
+
+    /** Every material of the list, picked ones included. result is null until the server answers. */
+    public static Map<String, Status> states(SearchProgress progress, @Nullable ResultPacket result) {
         List<String> ids = progress.ids();
-        List<Row> rows = new ArrayList<>();
+        Map<String, Status> states = new LinkedHashMap<>();
         for (int i = 0; i < ids.size(); i++) {
-            String id = ids.get(i);
-            long remaining = progress.remaining(id);
-            if (remaining == 0) continue;
-            rows.add(result == null ? new Row(id, remaining, Msg.HUD_READING, List.of("hall", 0L))
-                    : row(id, remaining, result, result.totals().get(i)));
+            long remaining = progress.remaining(ids.get(i));
+            Status status = remaining == 0 ? new Status(Group.DONE, Formatting.GRAY, Msg.HUD_PICKED, List.of())
+                    : result == null ? new Status(Group.UNREAD, Formatting.GRAY, Msg.HUD_READING, List.of())
+                    : status(remaining, result, result.totals().get(i));
+            states.put(ids.get(i), status);
         }
-        rows.sort(Comparator.comparingLong(Row::remaining).reversed());
-        return rows;
+        return states;
     }
 
-    private static Row row(String id, long remaining, ResultPacket result, ResultPacket.Total total) {
+    public static Panel list(SearchProgress progress, @Nullable ResultPacket result) {
+        List<Row> rows = new ArrayList<>();
+        int[] none = {0};
+        states(progress, result).forEach((id, status) -> {
+            if (status.group() == Group.NONE) none[0]++;
+            else if (status.group() != Group.DONE) rows.add(new Row(id, progress.remaining(id), status));
+        });
+        rows.sort(Comparator.comparing((Row row) -> row.status().group())
+                .thenComparing(Row::amount, Comparator.reverseOrder()));
+        List<Row> shown = rows.subList(0, Math.min(rows.size(), MAX_ROWS));
+        List<Row> rest = rows.subList(shown.size(), rows.size());
+        int restock = (int) rest.stream().filter(row -> row.status().group() == Group.RESTOCK).count();
+        return new Panel(List.copyOf(shown), rest.size(), restock, none[0]);
+    }
+
+    /** Over both zone types: 0 until the server answers, 100 once nothing is pending. */
+    public static int readPercent(@Nullable ResultPacket result) {
+        if (result == null) return 0;
+        if (result.hall().pending() + result.bulk().pending() == 0) return 100;
+        return (result.hall().read() + result.bulk().read()) * 100 / (result.hall().total() + result.bulk().total());
+    }
+
+    private static Status status(long remaining, ResultPacket result, ResultPacket.Total total) {
         long hall = total.hallLoose() + total.hallNested();
-        String label = label(result.hallNames(), total.halls());
         MaterialStatus status = MaterialStatus.of(remaining, hall, total.bulk(), result.hall(), result.bulk());
         return switch (status.kind()) {
-            case ENOUGH -> total.hallLoose() == 0 ? new Row(id, remaining, Msg.HUD_HALL_SHULKER, List.of(label))
-                    : total.hallContainers() == 1 ? new Row(id, remaining, Msg.HUD_HALL_ONE, List.of(label))
-                    : new Row(id, remaining, Msg.HUD_HALL_MANY, List.of(label, total.hallContainers()));
-            case READING -> new Row(id, remaining, Msg.HUD_READING, List.of(label, hall));
-            case UNREADABLE -> new Row(id, remaining, Msg.HUD_UNREAD, List.of());
-            case RESTOCK -> new Row(id, remaining, Msg.HUD_RESTOCK,
-                    List.of(label, hall, total.bulk(), status.amount()));
-            case MISSING -> hall == 0 ? new Row(id, remaining, Msg.HUD_NONE, List.of())
-                    : new Row(id, remaining, Msg.HUD_MISSING, List.of(label, hall, status.amount()));
+            case ENOUGH -> enough(remaining, result.hallNames(), total);
+            case READING -> new Status(Group.UNREAD, Formatting.GRAY, Msg.HUD_READING, List.of());
+            case UNREADABLE -> new Status(Group.UNREAD, Formatting.GRAY, Msg.HUD_UNREAD, List.of());
+            case RESTOCK -> new Status(Group.RESTOCK, Formatting.YELLOW, Msg.HUD_RESTOCK, List.of(status.amount()));
+            case MISSING -> hall == 0 ? new Status(Group.NONE, Formatting.RED, Msg.HUD_NONE, List.of())
+                    : new Status(Group.HALL, Formatting.RED, Msg.HUD_ONLY, List.of(hall));
         };
     }
 
-    private static String label(List<String> hallNames, List<ResultPacket.HallAmount> halls) {
-        if (hallNames.size() < 2 || halls.isEmpty()) return "hall";
-        return "hall " + String.join(", ", halls.stream().map(h -> hallNames.get(h.index())).toList());
+    private static Status enough(long remaining, List<String> hallNames, ResultPacket.Total total) {
+        Formatting color = total.hallLoose() == 0 ? Formatting.GOLD : Formatting.GREEN;
+        if (hallNames.size() < 2 || total.halls().isEmpty()) {
+            return total.hallContainers() == 1 ? new Status(Group.HALL, color, Msg.HUD_CHEST, List.of())
+                    : new Status(Group.HALL, color, Msg.HUD_CHESTS, List.of(total.hallContainers()));
+        }
+        HallPlace place = HallPlace.of(total.halls(), remaining);
+        String name = hallNames.get(place.hall());
+        return place.more() == 0 ? new Status(Group.HALL, color, Msg.HUD_PLACE, List.of(name))
+                : new Status(Group.HALL, color, Msg.HUD_PLACE_MORE, List.of(name, place.more()));
     }
 }
