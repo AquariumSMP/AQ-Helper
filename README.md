@@ -116,7 +116,11 @@ Una búsqueda admite 512 materiales; si la lista tiene más, se buscan los 512 q
 - Las hoppers no se cuentan.
 - De un contenedor con más de 32 materiales de la lista solo se envían los 32 más abundantes, así que su caja puede
   desaparecer mientras la lista sigue contando el resto.
-- Depositar sube lo que falta como mucho en lo que llevabas al empezar la búsqueda.
+- Lo que falta nunca pasa de lo que pedía la lista al empezar la búsqueda. Si ya sacaste algo de un material, guardar
+  después ese material recién conseguido cuenta como devolverlo, hasta lo sacado: la lista puede pedir de más hasta que
+  vuelvas a buscar.
+- Con C2ME, si guardar un chunk tarda más de 2 segundos después de descargarse, sus cantidades pueden ser viejas hasta
+  que vuelva a cargarse.
 
 ## Dónde se guardan los archivos
 
@@ -175,7 +179,12 @@ el render encendido; 0,02 a 0,04 ms sin etiquetas.
 
 ## Probado y sin probar
 
-Probado: tests unitarios y de juego, y el cliente real en un jugador con Litematica y malilib.
+Probado: tests unitarios y de juego, y el cliente real con Litematica y malilib:
+
+- En un jugador.
+- A través de Velocity 3.4.0 sin forwarding, delante de un mundo abierto por otro cliente.
+- Con un jugador sin op, que puede buscar y al que se le niega guardar y borrar zonas.
+- Con dos jugadores buscando a la vez.
 
 Los tests de juego del servidor pasan con Lithium 0.11.4 y C2ME 0.2.0+alpha.11.18 puestos a la vez. Con C2ME,
 `chunkWaitingToUnloadIsReadFromMemory` termina sin hacer nada, porque el chunk se descarga en el acto y no se puede
@@ -183,9 +192,10 @@ montar el caso.
 
 **Sin probar:**
 
-- Un servidor dedicado a través de una red real.
-- Un jugador sin op en un servidor.
+- Un servidor dedicado.
+- Un proxy con varios servidores o con forwarding, y otros proxies.
 - Sodium, Iris y shaders en un cliente en marcha.
+- Un cliente sin el mod.
 - Fabric Loader 0.14.21.
 
 ## Compilar y probar

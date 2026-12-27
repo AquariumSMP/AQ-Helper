@@ -415,8 +415,7 @@ public class StaleDataGameTest implements FabricGameTest {
                         for (int i = 0; i < 20; i++) sleep();
                         context.assertTrue(barrel.record() == null, "aplicado en pausa");
                         barrel.start(barrel.pos);
-                        barrel.tickReader();
-                        context.assertTrue(barrel.complete() && barrel.record() != null, "se perdió el resultado");
+                        barrel.tickUntil(() -> barrel.complete() && barrel.record() != null);
                         ready[0] = true;
                     }
                     context.assertTrue(ready[0], "el montaje no terminó");

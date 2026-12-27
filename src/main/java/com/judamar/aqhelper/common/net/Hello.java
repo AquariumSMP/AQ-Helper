@@ -7,17 +7,17 @@ package com.judamar.aqhelper.common.net;
 public final class Hello {
     public static final int TIMEOUT_TICKS = 100;
 
-    // volatile: Fabric can fire DISCONNECT from the network thread
-    private volatile ServerMode mode = ServerMode.PENDING;
+    // synchronized: Fabric can fire DISCONNECT from the network thread
+    private ServerMode mode = ServerMode.PENDING;
     /** Ticks left for the answer, 0 when none is expected. */
-    private volatile int waiting;
+    private int waiting;
 
-    public ServerMode mode() {
+    public synchronized ServerMode mode() {
         return mode;
     }
 
     /** Returns whether to send the hello. */
-    public boolean joined(boolean canSend) {
+    public synchronized boolean joined(boolean canSend) {
         if (canSend) return expectAnswer();
         mode = ServerMode.NO_SERVER_MOD;
         waiting = 0;
@@ -25,23 +25,23 @@ public final class Hello {
     }
 
     /** The server announced channels. Returns whether to send the hello. */
-    public boolean registered(boolean hasHandshake) {
+    public synchronized boolean registered(boolean hasHandshake) {
         return hasHandshake && mode == ServerMode.NO_SERVER_MOD && expectAnswer();
     }
 
     /** Returns whether this answer is what connected. */
-    public boolean answered(ServerMode answer) {
+    public synchronized boolean answered(ServerMode answer) {
         boolean connected = answer == ServerMode.SYNCED && mode != ServerMode.SYNCED;
         mode = answer;
         waiting = 0;
         return connected;
     }
 
-    public void tick() {
+    public synchronized void tick() {
         if (waiting > 0 && --waiting == 0) mode = ServerMode.NO_SERVER_MOD;
     }
 
-    public void disconnected() {
+    public synchronized void disconnected() {
         mode = ServerMode.PENDING;
         waiting = 0;
     }

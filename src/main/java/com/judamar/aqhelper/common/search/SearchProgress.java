@@ -84,7 +84,7 @@ public final class SearchProgress {
         for (String id : needed.keySet()) {
             long taken = after.getOrDefault(id, 0L) - before.getOrDefault(id, 0L);
             long old = withdrawn.getOrDefault(id, 0L);
-            // what was not carried at the start never came out of storage: depositing it raises nothing
+            // the need never goes above what the list asked for at the start
             long now = Math.max(-carried.getOrDefault(id, 0L), old + taken);
             if (now == old) continue;
             withdrawn.put(id, now);
