@@ -90,7 +90,7 @@ No hay: 23 materiales
 
 ## Ventana
 
-`/aqhelper` o **Shift + la tecla del render** (Shift+N) abren una ventana con tres pestañas. `/aqhelper zonas` sigue abriendo la de zonas. **[propuesta]** N es la única letra sin uso directo en la instancia del usuario, así que no se pide otra tecla.
+`/aqhelper` o **Shift + la tecla del render** (Shift+N) abren una ventana con tres pestañas. `/aqhelper zonas` sigue abriendo la de zonas. La ventana va centrada, con fondo propio y 336 px de alto como máximo; la cuadrícula llena lo que quede. **[propuesta]** N es la única letra sin uso directo en la instancia del usuario, así que no se pide otra tecla.
 
 ### Buscar
 

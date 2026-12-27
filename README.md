@@ -2,9 +2,9 @@
 
 # AQ-Helper
 
-Mod de Fabric para Minecraft 1.20.1, hecho para AquariumSMP. Toma una material list de Litematica y marca en el juego qué
-contenedor del storage tiene cada material, también dentro de shulkers. Si no alcanza en el hall pero hay en el bulk, lo
-dice y da la cantidad que pedir.
+Mod de Fabric para Minecraft 1.20.1, hecho para AquariumSMP. Marca en el juego qué contenedor del storage tiene cada
+material de una material list de Litematica, o cualquier item que busques, también dentro de shulkers. Si no alcanza en
+el hall pero hay en el bulk, lo dice y da la cantidad que pedir.
 
 Solo busca dentro de las zonas registradas. No mueve items ni envía el pedido de restock.
 
@@ -19,10 +19,15 @@ Solo busca dentro de las zonas registradas. No mueve items ni envía el pedido d
 | Servidor y cliente | Minecraft 1.20.1, Java 17, Fabric Loader 0.14.21 o más nuevo, Fabric API |
 | Además en el cliente | Litematica y malilib (probado con 0.15.4 y 0.16.3) |
 
+Los estados dentro del HUD de Litematica necesitan Fabric Loader 0.15 o más nuevo en el cliente. Con uno anterior sale
+el panel propio.
+
 ## Instalación
 
 1. Copia el mismo `aqhelper-<versión>.jar` a `mods/` del **servidor** y de cada **cliente** que quiera usarlo.
 2. En un jugador o en LAN basta con el cliente, porque el servidor va dentro del juego.
+
+La 1.1 no se entiende con la 1.0: el servidor y los clientes tienen que actualizar a la vez.
 
 Quien no tenga el mod puede entrar igual al servidor: el mod no añade bloques ni items y solo envía datos a quien los
 pide. Esto sale del código; no se probó con un cliente sin el mod.
@@ -41,15 +46,18 @@ En un jugador o en LAN sin trucos activados el anfitrión no es op y no puede cr
 ## Registrar zonas
 
 1. Marca el área con la selección de área de Litematica. Varias subregiones cuentan como una sola zona con varias cajas.
-2. Escribe `/aqhelper zonas`.
+2. Escribe `/aqhelper zonas`, o pulsa **Shift + N** y abre la pestaña **Zonas**.
 3. Pon un nombre (1 a 32 caracteres) y pulsa **Guardar como hall** o **Guardar como bulk**.
 
 Para borrar una zona, selecciónala en la lista, pulsa **Borrar** y confirma. Puede haber varios halls y varios bulks,
 en cualquier dimensión. Una zona admite hasta 256 cajas y 1024 chunks.
 
-![Pantalla de zonas con una zona hall y una zona bulk guardadas](docs/img/zonas.png)
+Un storage aparte del que también se recoge a mano, como el de una concretera, se registra como un hall con su nombre.
+La lista dirá ese nombre cuando haya que ir allí.
 
-## Buscar
+![Pestaña Zonas con tres halls en verde, uno llamado concretera, y un bulk en amarillo](docs/img/zonas.png)
+
+## Buscar los materiales de una lista
 
 1. Abre la material list de Litematica.
 2. Pulsa **Buscar en storage** (**Storage** si la ventana es pequeña).
@@ -65,8 +73,28 @@ los materiales ignorados no entran.
 - Cuentan cofres, cofres trampa, barriles y shulkers colocados.
 - La tecla **N** oculta y muestra todo. Se cambia en Opciones, Controles. Con todo oculto el servidor deja de trabajar
   para ese jugador.
+- **Shift** y esa misma tecla abren la ventana del mod. Agacharse es la misma tecla: agachado, N también abre la ventana.
 
 ![Cofre grande abierto con los slots útiles resaltados en verde y los shulkers útiles en naranja](docs/img/slots.png)
+
+## Buscar cualquier item
+
+![Pestaña Buscar con el texto hormigon, los dieciséis hormigones y dos elegidos con fondo verde](docs/img/buscar.png)
+
+1. Escribe `/aqhelper` o pulsa **Shift + N**.
+2. Escribe parte del nombre o del id. No importan las mayúsculas ni las tildes: `hormigon` y `fence` funcionan con el
+   juego en español.
+3. Haz clic en los items que quieras, hasta 512, y pulsa **Buscar en storage** o Enter. Sin ninguno elegido, Enter busca
+   el primero de la cuadrícula.
+
+El panel `Búsqueda` dice cuánto hay en los halls y dónde, y las cajas y los slots se marcan igual que con una lista. La
+material list queda en pausa: lo que saques se le sigue descontando, y vuelve como estaba al pulsar **Quitar búsqueda**.
+Desconectarse también termina la búsqueda.
+
+En ese panel el número es lo que hay en los halls, `hdd11 +2` es el hall que más tiene y en cuántos más hay, y `bulk 64`
+dice que solo hay en el bulk. Un item que el servidor no conoce sale como `no hay`.
+
+![Panel Búsqueda con cuatro items en los halls, uno solo en el bulk y uno que no hay](docs/img/busqueda.png)
 
 ## Cantidades
 
@@ -81,30 +109,46 @@ los materiales ignorados no entran.
 
 ## Qué dice la lista
 
-![Lista de materiales con una fila en amarillo que pide restock de troncos de abeto](docs/img/restock.png)
+Con el Info HUD de Litematica mostrando la lista que buscaste, el mod añade el estado de cada material a sus filas:
 
-Cada fila es: material, cantidad que te falta y estado. La cabecera es `AQ-Helper · <nombre de la lista>`. Con más de un
-hall, `hall` va seguido de los nombres de los halls que lo tienen.
+![HUD de la material list de Litematica con el sitio de cada material en verde o naranja y un RESTOCK en amarillo](docs/img/litematica.png)
+
+Si ese HUD está apagado o enseña otra lista, sale el panel del mod:
+
+![Panel del mod con el icono, el nombre, la cantidad que falta y el estado de cada material](docs/img/lista.png)
+
+En la pestaña **Opciones** se elige usar siempre el panel, y en cuál de seis posiciones.
+
+| Texto | Color | Significado |
+|---|---|---|
+| `6 cofres` | verde | Alcanza en el hall. Con varios halls sale el nombre del primero que alcanza él solo. |
+| `hdd11 +1` | verde | Ningún hall alcanza solo: el que más tiene, y cuántos más hacen falta. |
+| `6 cofres`, `hdd11` | naranja | Lo mismo, pero todo está dentro de shulkers. |
+| `RESTOCK 64` | amarillo | No alcanza en el hall y hay en el bulk. El número es lo que hay que pedir. |
+| `solo 64` | rojo | No alcanza en el hall y el bulk no tiene. El número es lo que hay en el hall. |
+| `no hay` | rojo | No hay nada en las zonas. En el panel se resume: `No hay: 23 materiales`. |
+| `leyendo` | gris | Todavía no alcanza con lo leído; falta terminar de leer. |
+| `sin leer` | gris | No alcanza con lo leído y quedan chunks que no se pudieron leer. |
+| `recogido` | gris | Ya lo tienes. En el panel la fila desaparece. |
+
+Líneas sueltas:
 
 | Texto | Significado |
 |---|---|
-| `hall: 3 cofres` | El hall alcanza; hay de ese material en 3 contenedores. |
-| `hall: dentro de shulker` | El hall alcanza, pero todo está dentro de shulkers. |
-| `hall 320, bulk 1728   PEDIR RESTOCK: 64` | No alcanza en el hall y hay en el bulk. El último número es lo que hay que pedir. En amarillo. |
-| `hall 100, faltan 28` | No alcanza en el hall y el bulk no tiene nada. |
-| `no hay en hall ni bulk` | No hay nada de ese material en las zonas. |
-| `leyendo · hall 64` | Todavía no alcanza con lo leído; falta terminar de leer. |
-| `sin leer` | No alcanza con lo leído y quedan chunks que no se pudieron leer. |
 | `leyendo 40 %` | Avance de la primera lectura. |
-| `chunks sin leer: 3 · hay que entrar una vez en la zona` | Chunks guardados antes de 1.18 o que no se pudieron leer. |
-| `Solo se muestran los 2000 contenedores más cercanos` | Hay más contenedores de los que se marcan. |
-| `y 4 más` | La lista muestra 15 materiales. |
+| `y 11 más · RESTOCK: 3` | El panel muestra 15 materiales; entre los que no caben hay 3 que pedir. |
 | `Todo recogido` | No queda nada pendiente. |
+| `chunks sin leer: 3` | Chunks guardados antes de 1.18 o que no se pudieron leer: hay que entrar una vez en ellos. Solo en el panel. |
+| `Solo se muestran los 2000 contenedores más cercanos` | Hay más contenedores de los que se marcan. Solo en el panel. |
 
 Una búsqueda admite 512 materiales; si la lista tiene más, se buscan los 512 que más faltan.
 
 ## Límites conocidos
 
+- El color sale de lo que hay en todos los halls juntos. Con varios, una fila verde puede nombrar uno donde ese material
+  está solo en shulkers.
+- `solo 64` no dice en qué hall está; lo marcan las cajas.
+- En una ventana muy pequeña el panel y el HUD de Litematica pueden pisarse. La posición del panel se cambia en Opciones.
 - El descuento compara tu inventario al abrir y al cerrar el contenedor. Con el contenedor abierto, recoger del suelo un
   item de la lista lo descuenta, y tirar uno que ya llevabas lo vuelve a sumar.
 - Lo que tiras directamente del cofre al suelo no se descuenta.
@@ -128,6 +172,7 @@ Una búsqueda admite 512 materiales; si la lista tiene más, se buscan los 512 q
 |---|---|
 | Servidor | `<mundo>/aq-helper/zones.json`: las zonas |
 | Cliente | `config/aqhelper/progress`: lista y avance de cada servidor y cuenta |
+| Cliente | `config/aqhelper/options.json`: las opciones |
 
 El índice del storage solo está en memoria y se rehace con la siguiente búsqueda.
 
@@ -174,17 +219,34 @@ Con un item distinto en cada stack un cambio tarda hasta 36 ticks (1,8 s) en ver
 
 ### Cliente
 
-GTX 1050 con otro juego abierto, 500 cajas, 12 etiquetas y una lista de 16 materiales: 0,18 ms más por frame de media con
-el render encendido; 0,02 a 0,04 ms sin etiquetas.
+GTX 1050 con otro juego abierto. Frame medio, con el render apagado y encendido:
+
+| | Apagado | Encendido |
+|---|---|---|
+| 500 cajas, 12 etiquetas y una fila en el panel | 2,01 ms | 2,20 ms |
+| Lo mismo, recién cargado el mundo | 3,14 ms | 4,30 ms |
+
+De eso, el código del mod mide 0,09 ms por frame en la primera fila y 0,15 ms en la segunda.
+
+Con Sodium, Iris y los demás mods de la lista de abajo, y una lista de 9 materiales, el código del mod tarda por frame:
+0,08 a 0,10 ms en las cajas y 0,04 ms en el panel, o 0,004 ms si los estados van en el HUD de Litematica. La pestaña
+Buscar, con 308 iconos a la vista, no cambia el frame medio: 2,8 ms abierta y 2,9 ms cerrada.
 
 ## Probado y sin probar
 
-Probado: tests unitarios y de juego, y el cliente real con Litematica y malilib:
+Probado con la 1.1: tests unitarios y de juego, y el cliente real en un jugador:
 
-- En un jugador.
+- Con Litematica 0.15.4 y malilib 0.16.3.
+- Con esos dos y Sodium 0.5.13, Iris 1.7.6 sin shaders, Indium 1.0.36, Accelerated Rendering 1.0.8, TweakerMore 3.31.0,
+  MasaGadget 4.0.395, Litemoretica 1.2.5 y Mod Menu 7.2.2.
+- Sin Litematica: la ventana abre y se puede buscar cualquier item.
+
+Probado con la 1.0 y no repetido con la 1.1:
+
 - A través de Velocity 3.4.0 sin forwarding, delante de un mundo abierto por otro cliente.
 - Con un jugador sin op, que puede buscar y al que se le niega guardar y borrar zonas.
 - Con dos jugadores buscando a la vez.
+- Las mediciones del servidor.
 
 Los tests de juego del servidor pasan con Lithium 0.11.4 y C2ME 0.2.0+alpha.11.18 puestos a la vez. Con C2ME,
 `chunkWaitingToUnloadIsReadFromMemory` termina sin hacer nada, porque el chunk se descarga en el acto y no se puede
@@ -194,9 +256,9 @@ montar el caso.
 
 - Un servidor dedicado.
 - Un proxy con varios servidores o con forwarding, y otros proxies.
-- Sodium, Iris y shaders en un cliente en marcha.
+- Shaders.
 - Un cliente sin el mod.
-- Fabric Loader 0.14.21.
+- Fabric Loader anterior a 0.19.3.
 
 ## Compilar y probar
 
