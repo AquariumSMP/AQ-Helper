@@ -59,4 +59,10 @@ public final class Msg {
     public static final String KEY_TOGGLE = "aqhelper.key.toggle";
     public static final String KEY_CATEGORY = "aqhelper.key.category";
     public static final String NO_SEARCH = "aqhelper.msg.no_search";
+    public static final String POSITION_TOP_LEFT = "aqhelper.option.position.top_left";
+    public static final String POSITION_LEFT = "aqhelper.option.position.left";
+    public static final String POSITION_BOTTOM_LEFT = "aqhelper.option.position.bottom_left";
+    public static final String POSITION_TOP_RIGHT = "aqhelper.option.position.top_right";
+    public static final String POSITION_RIGHT = "aqhelper.option.position.right";
+    public static final String POSITION_BOTTOM_RIGHT = "aqhelper.option.position.bottom_right";
 }

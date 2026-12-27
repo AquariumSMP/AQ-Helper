@@ -49,5 +49,11 @@
   "aqhelper.hud.done": "Todo recogido",
   "aqhelper.key.toggle": "Mostrar u ocultar AQ-Helper",
   "aqhelper.key.category": "AQ-Helper",
-  "aqhelper.msg.no_search": "No hay ninguna búsqueda. Abre la material list de Litematica y pulsa \"Buscar en storage\"."
+  "aqhelper.msg.no_search": "No hay ninguna búsqueda. Abre la material list de Litematica y pulsa \"Buscar en storage\".",
+  "aqhelper.option.position.top_left": "arriba a la izquierda",
+  "aqhelper.option.position.left": "a la izquierda",
+  "aqhelper.option.position.bottom_left": "abajo a la izquierda",
+  "aqhelper.option.position.top_right": "arriba a la derecha",
+  "aqhelper.option.position.right": "a la derecha",
+  "aqhelper.option.position.bottom_right": "abajo a la derecha"
 }
