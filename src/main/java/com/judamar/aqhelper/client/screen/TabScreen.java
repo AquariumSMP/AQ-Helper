@@ -6,14 +6,18 @@ import java.util.EnumMap;
 import java.util.Map;
 import java.util.function.Function;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 
 /** A tab of the AQ-Helper window. Each tab is its own screen, built on first use and kept while the window is open. */
 public abstract class TabScreen extends Screen {
-    /** The first free pixel under the tabs. */
+    /** The first free pixel under the tabs, from the top of the window. */
     static final int TOP = 26;
+    private static final int MAX_HEIGHT = 336;
+    private static final int BACKGROUND = 0xF0101010;
 
     public enum Tab {
         SEARCH(Msg.TAB_SEARCH, SearchScreen::new),
@@ -31,9 +35,11 @@ public abstract class TabScreen extends Screen {
 
     private final Map<Tab, TabScreen> tabs;
     private final Tab tab;
-    /** The column the content of every tab fills, set by init. */
+    /** The window, set by init: its content is panel wide and starts at left. */
     int left;
     int panel;
+    int top;
+    int bottom;
 
     TabScreen(Text title, Tab tab, Map<Tab, TabScreen> tabs) {
         super(title);
@@ -56,15 +62,34 @@ public abstract class TabScreen extends Screen {
     protected void init() {
         panel = Math.min(width - 12, 400);
         left = (width - panel) / 2;
+        top = Math.max(0, (height - MAX_HEIGHT) / 2);
+        bottom = height - top;
         Tab[] all = Tab.values();
-        int w = (panel - 4 * (all.length - 1)) / all.length;
+        int w = tabWidth(panel);
         for (Tab other : all) {
-            ButtonWidget button = addDrawableChild(ButtonWidget.builder(Text.translatable(other.key), b -> {
+            // the style keeps the current tab, whose button is off, from looking unavailable
+            Text label = Text.translatable(other.key).formatted(Formatting.WHITE);
+            ButtonWidget button = addDrawableChild(ButtonWidget.builder(label, b -> {
                 TabScreen next = tabs.get(other);
                 client.setScreen(next != null ? next : other.factory.apply(tabs));
-            }).dimensions(left + other.ordinal() * (w + 4), 3, w, 20).build());
+            }).dimensions(left + other.ordinal() * (w + 4), top + 3, w, 20).build());
             button.active = other != tab;
         }
+    }
+
+    private static int tabWidth(int panel) {
+        int count = Tab.values().length;
+        return (panel - 4 * (count - 1)) / count;
+    }
+
+    /** The window over the darkened world, with a line under the current tab. */
+    @Override
+    public void renderBackground(DrawContext context) {
+        super.renderBackground(context);
+        context.fill(left - 6, top, left + panel + 6, bottom, BACKGROUND);
+        int w = tabWidth(panel);
+        int x = left + tab.ordinal() * (w + 4);
+        context.fill(x, top + 23, x + w, top + 24, 0xFFFFFFFF);
     }
 
     @Override

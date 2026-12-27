@@ -22,7 +22,6 @@ import org.lwjgl.glfw.GLFW;
 final class SearchScreen extends TabScreen {
     private static final int GRID_TOP = 46;
     private static final int CELL = 18;
-    private static final int MAX_ROWS = 10;
 
     private final Map<String, ItemStack> stacks = new HashMap<>();
     private final ItemPicker picker;
@@ -31,6 +30,7 @@ final class SearchScreen extends TabScreen {
     private int columns;
     private int rows;
     private int gridLeft;
+    private int gridTop;
     /** The first row shown. */
     private int scroll;
 
@@ -50,7 +50,7 @@ final class SearchScreen extends TabScreen {
     @Override
     protected void init() {
         super.init();
-        field = new TextFieldWidget(textRenderer, left + 1, TOP, panel - 2, 16, Text.translatable(Msg.ITEM_FILTER));
+        field = new TextFieldWidget(textRenderer, left + 1, top + TOP, panel - 2, 16, Text.translatable(Msg.ITEM_FILTER));
         field.setPlaceholder(Text.translatable(Msg.ITEM_FILTER));
         field.setMaxLength(128); // some ids are longer than the default 32
         field.setText(query);
@@ -63,17 +63,18 @@ final class SearchScreen extends TabScreen {
         setInitialFocus(field);
 
         columns = (panel - 4) / CELL; // room for the position bar
-        rows = Math.min(MAX_ROWS, (height - 38 - GRID_TOP) / CELL);
+        gridTop = top + GRID_TOP;
+        rows = (bottom - 38 - gridTop) / CELL;
         gridLeft = (width - columns * CELL) / 2;
         scrollTo(scroll);
 
         int half = (panel - 4) / 2;
         addDrawableChild(ButtonWidget.builder(Text.translatable(Msg.SEARCH_BUTTON), b -> search())
-                .dimensions(left, height - 24, half, 20).build());
+                .dimensions(left, bottom - 24, half, 20).build());
         addDrawableChild(ButtonWidget.builder(Text.translatable(Msg.CLEAR_SEARCH), b -> {
             ClientSearch.endFree();
             close();
-        }).dimensions(left + half + 4, height - 24, half, 20).build()).active = ClientSearch.isFree();
+        }).dimensions(left + half + 4, bottom - 24, half, 20).build()).active = ClientSearch.isFree();
     }
 
     private void search() {
@@ -92,13 +93,13 @@ final class SearchScreen extends TabScreen {
     }
 
     private boolean overGrid(double x, double y) {
-        return x >= gridLeft && x < gridLeft + columns * CELL && y >= GRID_TOP && y < GRID_TOP + rows * CELL;
+        return x >= gridLeft && x < gridLeft + columns * CELL && y >= gridTop && y < gridTop + rows * CELL;
     }
 
     /** The item of the cell under the mouse, or null. */
     private String itemAt(double x, double y) {
         if (!overGrid(x, y)) return null;
-        int index = (scroll + (int) (y - GRID_TOP) / CELL) * columns + (int) (x - gridLeft) / CELL;
+        int index = (scroll + (int) (y - gridTop) / CELL) * columns + (int) (x - gridLeft) / CELL;
         return index < picker.visible().size() ? picker.visible().get(index) : null;
     }
 
@@ -142,7 +143,7 @@ final class SearchScreen extends TabScreen {
         for (int i = scroll * columns; i < end; i++) {
             String id = visible.get(i);
             int x = gridLeft + i % columns * CELL;
-            int y = GRID_TOP + (i / columns - scroll) * CELL;
+            int y = gridTop + (i / columns - scroll) * CELL;
             if (picker.chosen().contains(id)) context.fill(x, y, x + CELL, y + CELL, 0xFF2E7D32);
             if (id.equals(hovered)) context.fill(x + 1, y + 1, x + CELL - 1, y + CELL - 1, 0x80FFFFFF);
             context.drawItem(stacks.get(id), x + 1, y + 1);
@@ -158,14 +159,14 @@ final class SearchScreen extends TabScreen {
         int x = gridLeft + columns * CELL + 2;
         int track = rows * CELL;
         int thumb = Math.max(8, track * rows / total);
-        int y = GRID_TOP + (track - thumb) * scroll / (total - rows);
-        context.fill(x, GRID_TOP, x + 2, GRID_TOP + track, 0x40FFFFFF);
+        int y = gridTop + (track - thumb) * scroll / (total - rows);
+        context.fill(x, gridTop, x + 2, gridTop + track, 0x40FFFFFF);
         context.fill(x, y, x + 2, y + thumb, 0xFFC0C0C0);
     }
 
     /** The hovered item and how many are chosen, or why nothing can be searched. */
     private void drawStatus(DrawContext context, String hovered) {
-        int y = height - 36;
+        int y = bottom - 36;
         Text problem = ClientState.searchProblem();
         if (problem != null) {
             context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(problem.getString(), panel),

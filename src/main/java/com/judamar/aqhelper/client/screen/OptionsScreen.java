@@ -20,7 +20,7 @@ final class OptionsScreen extends TabScreen {
     @Override
     protected void init() {
         super.init();
-        int y = TOP;
+        int y = top + TOP;
         if (LitematicaBridge.available()) {
             addDrawableChild(CyclingButtonWidget
                     .<Boolean>builder(in -> Text.translatable(in ? Msg.LIST_IN_LITEMATICA : Msg.LIST_IN_PANEL))

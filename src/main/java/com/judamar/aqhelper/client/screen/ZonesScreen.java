@@ -52,7 +52,7 @@ final class ZonesScreen extends TabScreen {
         int half = (panel - 4) / 2;
         readSelection();
 
-        nameField = new TextFieldWidget(textRenderer, left + 1, TOP, panel - 2, 18, Text.translatable(Msg.ZONE_NAME));
+        nameField = new TextFieldWidget(textRenderer, left + 1, top + TOP, panel - 2, 18, Text.translatable(Msg.ZONE_NAME));
         nameField.setPlaceholder(Text.translatable(Msg.ZONE_NAME));
         nameField.setMaxLength(ZonePackets.MAX_NAME);
         nameField.setText(name);
@@ -63,15 +63,15 @@ final class ZonesScreen extends TabScreen {
         addDrawableChild(nameField);
         setInitialFocus(nameField);
 
-        saveHall = button(Msg.SAVE_HALL, left, 60, half, () -> save(ZoneType.HALL));
-        saveBulk = button(Msg.SAVE_BULK, left + half + 4, 60, half, () -> save(ZoneType.BULK));
+        saveHall = button(Msg.SAVE_HALL, left, top + 60, half, () -> save(ZoneType.HALL));
+        saveBulk = button(Msg.SAVE_BULK, left + half + 4, top + 60, half, () -> save(ZoneType.BULK));
 
-        list = new ZoneList(client, panel, height, LIST_TOP, height - 34);
+        list = new ZoneList(client, panel, height, top + LIST_TOP, bottom - 34);
         list.setLeftPos(left);
         list.setRenderBackground(false);
         list.setRenderHorizontalShadows(false);
         addSelectableChild(list);
-        delete = button(Msg.DELETE, left + (panel - half) / 2, height - 28, half, this::confirmDelete);
+        delete = button(Msg.DELETE, left + (panel - half) / 2, bottom - 28, half, this::confirmDelete);
 
         shown = null;
         tick();
@@ -163,11 +163,11 @@ final class ZonesScreen extends TabScreen {
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         renderBackground(context);
         // the list draws rows that are only partly inside it
-        context.enableScissor(left, LIST_TOP, left + panel, height - 34);
+        context.enableScissor(left, top + LIST_TOP, left + panel, bottom - 34);
         list.render(context, mouseX, mouseY, delta);
         context.disableScissor();
         context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(selectionLine.getString(), panel),
-                left, 48, 0xAAAAAA);
+                left, top + 48, 0xAAAAAA);
         super.render(context, mouseX, mouseY, delta);
     }
 
