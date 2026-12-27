@@ -47,6 +47,8 @@
   "aqhelper.hud.trimmed": "Solo se muestran los %s contenedores más cercanos",
   "aqhelper.hud.more": "y %s más",
   "aqhelper.hud.done": "Todo recogido",
+  "aqhelper.hud.bulk": "bulk %s",
+  "aqhelper.hud.free": "Búsqueda",
   "aqhelper.key.toggle": "Mostrar u ocultar AQ-Helper (con Shift: abrir la ventana)",
   "aqhelper.key.category": "AQ-Helper",
   "aqhelper.msg.no_search": "No hay ninguna búsqueda. Abre la material list de Litematica y pulsa \"Buscar en storage\".",

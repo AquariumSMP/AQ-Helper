@@ -63,6 +63,8 @@ public final class Msg {
     public static final String HUD_TRIMMED = "aqhelper.hud.trimmed";
     public static final String HUD_MORE = "aqhelper.hud.more";
     public static final String HUD_DONE = "aqhelper.hud.done";
+    public static final String HUD_BULK = "aqhelper.hud.bulk";
+    public static final String HUD_FREE = "aqhelper.hud.free";
     public static final String KEY_TOGGLE = "aqhelper.key.toggle";
     public static final String KEY_CATEGORY = "aqhelper.key.category";
     public static final String NO_SEARCH = "aqhelper.msg.no_search";

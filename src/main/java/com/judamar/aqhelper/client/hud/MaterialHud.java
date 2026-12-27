@@ -8,7 +8,6 @@ import com.judamar.aqhelper.common.model.Msg;
 import com.judamar.aqhelper.common.model.PanelPosition;
 import com.judamar.aqhelper.common.net.ResultPacket;
 import com.judamar.aqhelper.common.search.HudRows;
-import com.judamar.aqhelper.common.search.SearchProgress;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.systems.VertexSorter;
 import java.util.ArrayList;
@@ -236,10 +235,10 @@ public final class MaterialHud {
         icons.clear();
         width = 0;
         height = PAD;
-        SearchProgress progress = ClientSearch.progress();
+        boolean free = ClientSearch.isFree();
         ResultPacket result = ClientSearch.result();
 
-        line(font, text(Msg.HUD_TITLE, progress.name()));
+        line(font, free ? text(Msg.HUD_FREE) : text(Msg.HUD_TITLE, ClientSearch.progress().name()));
         if (result != null) {
             int percent = HudRows.readPercent(result);
             if (percent < 100) line(font, text(Msg.HUD_PROGRESS, percent));
@@ -247,7 +246,8 @@ public final class MaterialHud {
             if (unreadable > 0) line(font, text(Msg.HUD_UNREADABLE, unreadable));
         }
 
-        HudRows.Panel panel = HudRows.list(progress, result);
+        HudRows.Panel panel = free ? HudRows.free(ClientSearch.ids(), result)
+                : HudRows.list(ClientSearch.progress(), result);
         List<HudRows.Row> rows = panel.rows();
         if (rows.isEmpty() && panel.none() == 0) line(font, text(Msg.HUD_DONE));
         List<ItemStack> stacks = rows.stream()
@@ -257,10 +257,10 @@ public final class MaterialHud {
         int amountX = nameX + names.stream().mapToInt(font::getWidth).max().orElse(0) + GAP;
         // the amounts end where this one does
         int amountEnd = amountX
-                + rows.stream().mapToInt(row -> font.getWidth(Long.toString(row.amount()))).max().orElse(0);
+                + rows.stream().mapToInt(row -> font.getWidth(amount(row))).max().orElse(0);
         for (int i = 0; i < rows.size(); i++) {
             HudRows.Status status = rows.get(i).status();
-            String amount = Long.toString(rows.get(i).amount());
+            String amount = amount(rows.get(i));
             icons.add(new Icon(stacks.get(i), PAD, height + (ROW - ICON) / 2));
             // the 8 pixels of the glyphs, centred in the row
             height += (ROW - 8) / 2;
@@ -270,6 +270,9 @@ public final class MaterialHud {
             height += ROW - (ROW - 8) / 2;
         }
 
+        boolean trimmed = result != null && result.trimmed();
+        // the lines under the rows are no closer to the last one than the rows are to each other
+        if (!rows.isEmpty() && (panel.hidden() > 0 || panel.none() > 0 || trimmed)) height += 2;
         if (panel.hidden() > 0) {
             String restock = panel.hiddenRestock() > 0
                     ? " · " + text(Msg.HUD_RESTOCK_COUNT, panel.hiddenRestock()) : "";
@@ -277,8 +280,13 @@ public final class MaterialHud {
         }
         if (panel.none() == 1) line(font, text(Msg.HUD_NONE_ONE));
         if (panel.none() > 1) line(font, text(Msg.HUD_NONE_MANY, panel.none()));
-        if (result != null && result.trimmed()) line(font, text(Msg.HUD_TRIMMED, result.containers().size()));
+        if (trimmed) line(font, text(Msg.HUD_TRIMMED, result.containers().size()));
         height += PAD - 1;
+    }
+
+    /** Blank for what a free search did not find in the halls. */
+    private static String amount(HudRows.Row row) {
+        return row.amount() == 0 ? "" : Long.toString(row.amount());
     }
 
     private static String text(String key, Object... args) {

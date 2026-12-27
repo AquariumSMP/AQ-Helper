@@ -126,6 +126,21 @@ class HudRowsTest {
     }
 
     @Test
+    void freeSearchShowsWhatThereIs() {
+        List<String> ids = List.of("minecraft:sand", "minecraft:dirt", STONE);
+        var panel = HudRows.free(ids, result(List.of("hdd1", "hdd11"), FULL, List.of(total(0, 0, 0, 0),
+                total(0, 0, 5184, 0), total(100, 0, 0, 2, 20, 80))));
+        assertEquals(List.of(
+                new HudRows.Row(STONE, 100, new Status(Group.HALL, GREEN, Msg.HUD_PLACE_MORE, List.of("hdd11", 1))),
+                new HudRows.Row("minecraft:dirt", 0,
+                        new Status(Group.RESTOCK, YELLOW, Msg.HUD_BULK, List.of(5184L))),
+                new HudRows.Row("minecraft:sand", 0, new Status(Group.NONE, RED, Msg.HUD_NONE, List.of()))),
+                panel.rows());
+        assertEquals(0, panel.none());
+        HudRows.free(ids, null).rows().forEach(row -> assertEquals(Msg.HUD_READING, row.status().key()));
+    }
+
+    @Test
     void percentCoversBothTypes() {
         assertEquals(0, HudRows.readPercent(null));
         assertEquals(75, HudRows.readPercent(percent(new Progress(4, 2, 0))));

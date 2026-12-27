@@ -4,7 +4,6 @@ import com.judamar.aqhelper.client.ClientSearch;
 import com.judamar.aqhelper.client.InventoryCounts;
 import com.judamar.aqhelper.client.WithdrawWatcher;
 import com.judamar.aqhelper.common.count.ItemCounter;
-import com.judamar.aqhelper.common.search.SearchProgress;
 import java.util.Arrays;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.entity.player.PlayerInventory;
@@ -40,18 +39,18 @@ public final class SlotHighlighter {
             stacks[id] = stack;
             counts[id] = stack.getCount();
             versions[id] = ClientSearch.version();
-            colors[id] = color(stack, ClientSearch.progress());
+            colors[id] = color(stack);
         }
         if (colors[id] != 0) context.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, colors[id]);
     }
 
-    private static int color(ItemStack stack, SearchProgress progress) {
+    private static int color(ItemStack stack) {
         if (stack.isEmpty()) return 0;
-        if (progress.remaining(Registries.ITEM.getId(stack.getItem()).toString()) > 0) return LOOSE;
+        if (ClientSearch.wanted(Registries.ITEM.getId(stack.getItem()).toString())) return LOOSE;
         ItemCounter counter = new ItemCounter();
         InventoryCounts.add(counter, stack);
         boolean inside = counter.result().entrySet().stream()
-                .anyMatch(e -> e.getValue().nested() > 0 && progress.remaining(e.getKey()) > 0);
+                .anyMatch(e -> e.getValue().nested() > 0 && ClientSearch.wanted(e.getKey()));
         return inside ? IN_SHULKER : 0;
     }
 }

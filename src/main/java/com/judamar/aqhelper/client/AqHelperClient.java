@@ -127,8 +127,8 @@ public class AqHelperClient implements ClientModInitializer {
             return;
         }
         Text problem = ClientState.modeProblem();
-        if (problem == null && ClientSearch.progress() == null) problem = Text.translatable(Msg.NO_SEARCH);
-        if (problem == null && ClientState.zones().zones().isEmpty()) problem = Text.translatable(Msg.NO_ZONES);
+        if (problem == null && !ClientSearch.hasSearch()) problem = Text.translatable(Msg.NO_SEARCH);
+        if (problem == null) problem = ClientState.searchProblem();
         if (problem != null) {
             client.player.sendMessage(problem);
         } else {

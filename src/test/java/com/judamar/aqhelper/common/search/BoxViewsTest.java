@@ -25,9 +25,13 @@ class BoxViewsTest {
                 List.of(new ResultPacket.Container(42L, (byte) 1, List.of(entries))));
     }
 
+    private List<BoxViews.BoxView> views(ResultPacket result) {
+        return BoxViews.of(progress.ids(), id -> progress.remaining(id) > 0, result);
+    }
+
     @Test
     void looseWinsOverNested() {
-        var views = BoxViews.of(progress, result(new ResultPacket.Entry(0, 5, 0), new ResultPacket.Entry(1, 0, 3)));
+        var views = views(result(new ResultPacket.Entry(0, 5, 0), new ResultPacket.Entry(1, 0, 3)));
         assertEquals(1, views.size());
         assertTrue(views.get(0).loose());
         assertEquals(42L, views.get(0).anchor());
@@ -36,7 +40,7 @@ class BoxViewsTest {
 
     @Test
     void onlyNestedIsOrange() {
-        var views = BoxViews.of(progress, result(new ResultPacket.Entry(1, 0, 3)));
+        var views = views(result(new ResultPacket.Entry(1, 0, 3)));
         assertFalse(views.get(0).loose());
         assertEquals(List.of(new Label(LOG, 3, true)), views.get(0).labels());
     }
@@ -44,20 +48,20 @@ class BoxViewsTest {
     @Test
     void completedMaterialsDoNotMakeABox() {
         progress.recordContainer(Map.of(), Map.of(STONE, 20L));
-        assertTrue(BoxViews.of(progress, result(new ResultPacket.Entry(0, 5, 5))).isEmpty());
+        assertTrue(views(result(new ResultPacket.Entry(0, 5, 5))).isEmpty());
     }
 
     @Test
     void aCompletedMaterialNeitherLabelsNorColoursTheBox() {
         progress.recordContainer(Map.of(), Map.of(STONE, 20L));
-        var views = BoxViews.of(progress, result(new ResultPacket.Entry(0, 5, 0), new ResultPacket.Entry(1, 0, 3)));
+        var views = views(result(new ResultPacket.Entry(0, 5, 0), new ResultPacket.Entry(1, 0, 3)));
         assertFalse(views.get(0).loose());
         assertEquals(List.of(new Label(LOG, 3, true)), views.get(0).labels());
     }
 
     @Test
     void labelsAreSortedByCount() {
-        var views = BoxViews.of(progress, result(new ResultPacket.Entry(0, 2, 9), new ResultPacket.Entry(1, 5, 0)));
+        var views = views(result(new ResultPacket.Entry(0, 2, 9), new ResultPacket.Entry(1, 5, 0)));
         assertEquals(List.of(new Label(STONE, 9, true), new Label(LOG, 5, false), new Label(STONE, 2, false)),
                 views.get(0).labels());
     }

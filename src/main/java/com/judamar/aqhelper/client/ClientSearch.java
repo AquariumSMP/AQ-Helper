@@ -4,9 +4,12 @@ import com.judamar.aqhelper.AqHelperMod;
 import com.judamar.aqhelper.common.net.Protocol;
 import com.judamar.aqhelper.common.net.ResultPacket;
 import com.judamar.aqhelper.common.net.SearchPacket;
+import com.judamar.aqhelper.common.search.ActiveSearch;
 import com.judamar.aqhelper.common.search.SearchProgress;
 import com.judamar.aqhelper.common.storage.ProgressStore;
 import java.io.IOException;
+import java.util.Collection;
+import java.util.List;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.fabricmc.loader.api.FabricLoader;
@@ -28,27 +31,48 @@ public final class ClientSearch {
             new ProgressStore(FabricLoader.getInstance().getConfigDir().resolve("aqhelper/progress"));
 
     private static @Nullable String server;
-    private static @Nullable SearchProgress progress;
+    private static final ActiveSearch search = new ActiveSearch();
     private static @Nullable ResultPacket result;
     private static boolean resumePending;
     private static int searchId;
     private static int version;
 
     public static void startNew(SearchProgress next) {
-        progress = next;
+        search.setList(next);
         result = null;
         resumePending = false;
         WithdrawWatcher.forgetPlaced();
         setRendering(true);
     }
 
+    /** Searches these items over the list, which keeps being discounted. */
+    public static void startFree(Collection<String> ids) {
+        search.startFree(ids);
+        result = null;
+        sendStart();
+        version++;
+    }
+
+    /** Goes back to the list, on or off as it was. */
+    public static void endFree() {
+        if (!search.isFree()) return;
+        search.endFree();
+        result = null;
+        if (search.rendering()) {
+            sendStart();
+        } else {
+            sendStop();
+        }
+        version++;
+    }
+
     public static void setRendering(boolean rendering) {
-        if (progress == null) return;
-        progress.setRendering(rendering);
+        if (!search.exists()) return;
+        search.setRendering(rendering);
         if (rendering) {
             sendStart();
         } else {
-            ClientPlayNetworking.send(Protocol.SEARCH_STOP, PacketByteBufs.create());
+            sendStop();
             result = null;
         }
         progressChanged();
@@ -56,6 +80,7 @@ public final class ClientSearch {
 
     public static void progressChanged() {
         version++;
+        SearchProgress progress = search.list();
         if (server == null || progress == null) return;
         try {
             STORE.save(server, progress);
@@ -65,11 +90,28 @@ public final class ClientSearch {
     }
 
     public static boolean rendering() {
-        return progress != null && progress.rendering();
+        return search.rendering();
     }
 
+    public static boolean isFree() {
+        return search.isFree();
+    }
+
+    public static boolean hasSearch() {
+        return search.exists();
+    }
+
+    public static List<String> ids() {
+        return search.ids();
+    }
+
+    public static boolean wanted(String id) {
+        return search.wanted(id);
+    }
+
+    /** The material list, also while a free search hides it. */
     public static @Nullable SearchProgress progress() {
-        return progress;
+        return search.list();
     }
 
     public static @Nullable ResultPacket result() {
@@ -93,6 +135,7 @@ public final class ClientSearch {
                 : "unknown";
         // two accounts of one instance must not share it
         key += "-" + client.player.getUuid();
+        SearchProgress progress = null;
         try {
             progress = STORE.load(key).orElse(null);
             server = key;
@@ -103,6 +146,7 @@ public final class ClientSearch {
             progress = null;
             server = null;
         }
+        search.setList(progress);
         // a proxy can change server without a disconnect: the old answer belongs to another list
         result = null;
         resumePending = progress != null;
@@ -130,7 +174,7 @@ public final class ClientSearch {
         WithdrawWatcher.forgetPlaced();
         WithdrawWatcher.forgetWorld();
         server = null;
-        progress = null;
+        search.setList(null);
         result = null;
         resumePending = false;
         version++;
@@ -138,7 +182,7 @@ public final class ClientSearch {
 
     static void received(ResultPacket packet) {
         if (!rendering() || packet.searchId() != searchId) return;
-        int ids = progress.ids().size();
+        int ids = search.ids().size();
         if (packet.totals().size() != ids || packet.containers().stream()
                 .flatMap(c -> c.items().stream()).anyMatch(e -> e.idIndex() < 0 || e.idIndex() >= ids)) {
             return;
@@ -148,11 +192,18 @@ public final class ClientSearch {
         AqHelperMod.LOGGER.debug("AQ-Helper: results with {} containers", packet.containers().size());
     }
 
+    private static void sendStop() {
+        ClientPlayNetworking.send(Protocol.SEARCH_STOP, PacketByteBufs.create());
+    }
+
     private static void sendStart() {
-        var ids = progress.ids().stream().map(id -> Registries.ITEM.getRawId(Registries.ITEM.get(new Identifier(id))))
+        var ids = search.ids().stream().map(id -> Registries.ITEM.getRawId(Registries.ITEM.get(new Identifier(id))))
                 .toList();
-        // the server rejects an empty search; only a hand-edited file can hold one
-        if (ids.isEmpty()) return;
+        // the server rejects an empty search, which only a hand-edited file can hold: end the one it is running
+        if (ids.isEmpty()) {
+            sendStop();
+            return;
+        }
         PacketByteBuf buf = PacketByteBufs.create();
         new SearchPacket(++searchId, ids).write(buf);
         ClientPlayNetworking.send(Protocol.SEARCH_START, buf);

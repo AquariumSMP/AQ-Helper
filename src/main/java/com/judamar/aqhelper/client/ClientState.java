@@ -28,6 +28,12 @@ public final class ClientState {
         };
     }
 
+    /** Why a search cannot start, or null when it can. */
+    public static Text searchProblem() {
+        Text problem = modeProblem();
+        return problem == null && zones.zones().isEmpty() ? Text.translatable(Msg.NO_ZONES) : problem;
+    }
+
     public static ZoneSet zones() {
         return zones;
     }

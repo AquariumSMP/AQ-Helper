@@ -108,7 +108,7 @@ public final class BoxRenderer {
         ResultPacket result = ClientSearch.result();
         // right after a change of dimension the result is still the one of the dimension just left
         if (result == null || !result.dimension().equals(world.getRegistryKey().getValue().toString())) return;
-        views = BoxViews.of(ClientSearch.progress(), result);
+        views = BoxViews.of(ClientSearch.ids(), ClientSearch::wanted, result);
         if (views.isEmpty()) return;
         // relative to one of the boxes: absolute floats lose precision far from the origin
         origin = BlockPos.fromLong(views.get(0).anchor());

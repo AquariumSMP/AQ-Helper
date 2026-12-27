@@ -34,7 +34,8 @@ public final class LitematicaHud {
             spent = 0;
         }
         long start = PerfLog.ENABLED ? System.nanoTime() : 0;
-        String searched = ClientOptions.get().listInLitematica() && ClientSearch.rendering()
+        // a free search is not the list Litematica draws
+        String searched = ClientOptions.get().listInLitematica() && ClientSearch.rendering() && !ClientSearch.isFree()
                 ? ClientSearch.progress().name() : null;
         if (OVERLAY.begin(searched, listName)
                 && (builtVersion != ClientSearch.version() || builtLanguage != Language.getInstance())) {

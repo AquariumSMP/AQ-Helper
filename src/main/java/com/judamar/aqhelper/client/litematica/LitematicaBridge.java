@@ -32,8 +32,7 @@ public final class LitematicaBridge {
     public static void startSearch(MaterialListBase list) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null) return;
-        Text problem = ClientState.modeProblem();
-        if (problem == null && ClientState.zones().zones().isEmpty()) problem = Text.translatable(Msg.NO_ZONES);
+        Text problem = ClientState.searchProblem();
         if (problem != null) {
             client.player.sendMessage(problem);
             return;
