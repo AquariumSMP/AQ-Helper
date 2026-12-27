@@ -9,6 +9,7 @@ import com.judamar.aqhelper.common.model.Zone;
 import com.judamar.aqhelper.common.model.ZoneSet;
 import com.judamar.aqhelper.common.model.ZoneType;
 import com.judamar.aqhelper.server.StorageReader;
+import java.util.ArrayList;
 import java.util.List;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.block.BlockState;
@@ -210,6 +211,26 @@ public class StorageReaderGameTest implements FabricGameTest {
         });
     }
 
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_reader_busy", tickLimit = 2000)
+    public void busyContainersDoNotHoldBackTheFirstRead(TestContext context) {
+        List<BlockPos> barrels = new ArrayList<>();
+        for (int n = 0; n < 40; n++) {
+            barrels.add(place(context, new BlockPos(n % 8, 2, n / 8), Blocks.BARREL.getDefaultState(),
+                    new ItemStack(Items.STONE)));
+        }
+        List<BlockPos> busy = barrels.subList(0, 30);
+        // counts steps instead of time: four a tick, fewer than the changes alone need
+        long[] steps = {0};
+        StorageReader reader = start(context, ZoneType.HALL, new TickBudget(5, () -> steps[0]++));
+        context.runAtEveryTick(() -> busy.forEach(pos -> reader.markDirty(container(context, pos))));
+        succeedWhen(context, () -> {
+            int read = reader.index().snapshot().size();
+            context.assertTrue(complete(reader), "lectura incompleta, contados: " + read);
+            context.assertTrue(read == 40, "completa sin contar todos: " + read);
+            reader.stop();
+        });
+    }
+
     // the limit is high because the test server may not wait 50 ms between ticks and the disk does take time
     @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_reader_disk", tickLimit = 20000)
     public void unloadedChunkIsReadWithoutLoadingIt(TestContext context) {
@@ -282,6 +303,10 @@ public class StorageReaderGameTest implements FabricGameTest {
     }
 
     private static StorageReader start(TestContext context, ZoneType type) {
+        return start(context, type, new TickBudget(900_000, System::nanoTime));
+    }
+
+    private static StorageReader start(TestContext context, ZoneType type, TickBudget budget) {
         BlockPos from = context.getAbsolutePos(BlockPos.ORIGIN);
         BlockPos to = context.getAbsolutePos(new BlockPos(7, 7, 7));
         String dimension = context.getWorld().getRegistryKey().getValue().toString();
@@ -289,7 +314,6 @@ public class StorageReaderGameTest implements FabricGameTest {
         reader.start(new ZoneSet(List.of(new Zone("Prueba", type, dimension, List.of(
                 Box.of(from.getX(), from.getY(), from.getZ(), to.getX(), to.getY(), to.getZ()))))),
                 dimension, from.getX(), from.getZ());
-        TickBudget budget = new TickBudget(900_000, System::nanoTime);
         context.runAtEveryTick(() -> {
             budget.start();
             reader.tick(budget);

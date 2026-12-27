@@ -120,6 +120,8 @@ public final class StorageReader {
     private final Map<ChunkKey, ArrayDeque<BlockPos>> live = new LinkedHashMap<>();
     private final LinkedHashSet<ContainerKey> dirty = new LinkedHashSet<>();
     private final LinkedHashSet<ContainerKey> dirtyQueue = new LinkedHashSet<>();
+    /** While both wait, changes and first reads take turns: with many hoppers running the changes never end. */
+    private boolean firstReadTurn;
     /** The containers of {@link #dirty} and {@link #dirtyQueue}, by chunk. */
     private final Map<ChunkKey, Set<ContainerKey>> marked = new HashMap<>();
     /** Latest request of each chunk; an older disk result is stale. */
@@ -340,13 +342,16 @@ public final class StorageReader {
             apply(applying.poll());
         } else if (!counted.isEmpty()) {
             receive(counted.poll());
-        } else if (room && !dirtyQueue.isEmpty()) {
+        } else if (room && !dirtyQueue.isEmpty() && !(firstReadTurn && (!live.isEmpty() || !pending.isEmpty()))) {
+            firstReadTurn = true;
             ContainerKey key = removeFirst(dirtyQueue);
             unmark(key);
             reread(key);
         } else if (room && !live.isEmpty()) {
+            firstReadTurn = false;
             readNextLive();
         } else if (!pending.isEmpty()) {
+            firstReadTurn = false;
             classify(removeFirst(pending));
         } else {
             return false;
