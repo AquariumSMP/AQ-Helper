@@ -31,6 +31,7 @@ public final class Msg {
     public static final String NEEDS_LITEMATICA = "aqhelper.gui.needs_litematica";
     public static final String ZONE_ROW = "aqhelper.gui.zone_row";
 
+    public static final String TAB_SEARCH = "aqhelper.tab.search";
     public static final String TAB_ZONES = "aqhelper.tab.zones";
     public static final String TAB_OPTIONS = "aqhelper.tab.options";
     public static final String OPTION_LIST = "aqhelper.option.list";
@@ -40,6 +41,9 @@ public final class Msg {
 
     public static final String SEARCH_BUTTON = "aqhelper.gui.search";
     public static final String SEARCH_BUTTON_SHORT = "aqhelper.gui.search_short";
+    public static final String CLEAR_SEARCH = "aqhelper.gui.clear_search";
+    public static final String CHOSEN = "aqhelper.gui.chosen";
+    public static final String ITEM_FILTER = "aqhelper.gui.item_filter";
     public static final String NO_ZONES = "aqhelper.msg.no_zones";
     public static final String NOTHING_MISSING = "aqhelper.msg.nothing_missing";
     public static final String LIST_TRUNCATED = "aqhelper.msg.list_truncated";

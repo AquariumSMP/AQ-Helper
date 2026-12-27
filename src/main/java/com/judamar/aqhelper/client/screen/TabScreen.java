@@ -16,6 +16,7 @@ public abstract class TabScreen extends Screen {
     static final int TOP = 26;
 
     public enum Tab {
+        SEARCH(Msg.TAB_SEARCH, SearchScreen::new),
         ZONES(Msg.TAB_ZONES, ZonesScreen::new),
         OPTIONS(Msg.TAB_OPTIONS, OptionsScreen::new);
 

@@ -43,9 +43,9 @@ public class AqHelperClient implements ClientModInitializer {
             while (toggle.wasPressed()) pressed = true;
             ClientState.HELLO.tick();
             if (!pressed || client.player == null) return;
-            // shortcut: Shift se mira al final del tick; pasar a un mixin de teclado si alguien pierde pulsaciones
+            // shortcut: Shift is read at the end of the tick; move to a keyboard mixin if presses get lost
             if (Screen.hasShiftDown()) {
-                TabScreen.open(client, TabScreen.Tab.ZONES);
+                TabScreen.open(client, TabScreen.Tab.SEARCH);
             } else {
                 toggleRendering(client);
             }
@@ -87,13 +87,9 @@ public class AqHelperClient implements ClientModInitializer {
             }
         });
 
-        Command<FabricClientCommandSource> openZones = context -> {
-            TabScreen.open(context.getSource().getClient(), TabScreen.Tab.ZONES);
-            return 1;
-        };
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> dispatcher.register(
-                ClientCommandManager.literal("aqhelper").executes(openZones)
-                        .then(ClientCommandManager.literal("zonas").executes(openZones))));
+                ClientCommandManager.literal("aqhelper").executes(open(TabScreen.Tab.SEARCH))
+                        .then(ClientCommandManager.literal("zonas").executes(open(TabScreen.Tab.ZONES)))));
 
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
             // a server without the mod sends no zones to replace the previous ones
@@ -119,6 +115,13 @@ public class AqHelperClient implements ClientModInitializer {
                 MaterialHud.close();
             });
         });
+    }
+
+    private static Command<FabricClientCommandSource> open(TabScreen.Tab tab) {
+        return context -> {
+            TabScreen.open(context.getSource().getClient(), tab);
+            return 1;
+        };
     }
 
     private static void toggleRendering(MinecraftClient client) {
