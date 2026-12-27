@@ -2,6 +2,7 @@ package com.judamar.aqhelper.client.hud;
 
 import com.judamar.aqhelper.client.ClientOptions;
 import com.judamar.aqhelper.client.ClientSearch;
+import com.judamar.aqhelper.client.litematica.LitematicaHud;
 import com.judamar.aqhelper.common.PerfLog;
 import com.judamar.aqhelper.common.model.Msg;
 import com.judamar.aqhelper.common.model.PanelPosition;
@@ -111,6 +112,8 @@ public final class MaterialHud {
 
     private static void render(DrawContext context) {
         if (!ClientSearch.rendering()) return;
+        // Litematica's HUD already shows the list with its states
+        if (LitematicaHud.takeDrawn()) return;
         MinecraftClient client = MinecraftClient.getInstance();
         // halfway through a reload some textures are already new: nothing is built or drawn until it ends
         if (client.getOverlay() != null) {
