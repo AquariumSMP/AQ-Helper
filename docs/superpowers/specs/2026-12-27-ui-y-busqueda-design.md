@@ -68,6 +68,7 @@ Material List · leyendo 40 %
 - El título añade ` · leyendo 40 %` mientras se lee y, después, ` · RESTOCK: 3` si algún material lo necesita.
 - Solo cuando la lista del HUD es la que se buscó (mismo nombre). Con otra lista no se añade nada.
 - Mientras Litematica dibuja la lista con los estados, el panel propio no sale. Si su Info HUD está apagado, o el mixin no se pudo aplicar, sale el panel propio: la información nunca desaparece por esta opción.
+- En el HUD de Litematica no caben el número de chunks sin leer ni el aviso de los 2000 contenedores: esas filas dicen `sin leer`, y los dos avisos salen solo en el panel propio.
 - El mixin no puede romper Litematica ni chocar con TweakerMore, MasaGadget o Litemoretica. Si no se aplica, el juego arranca igual.
 
 Descartado: un segundo panel debajo del de Litematica (repite la lista) y sustituir su dibujo entero (hay que copiar su lógica de posición y escala).
@@ -83,7 +84,7 @@ No hay: 23 materiales
 ```
 
 - Icono, nombre, cantidad que falta y estado. Filas de 16 px o menos.
-- Orden: primero lo que tiene algo en el hall, luego RESTOCK, luego lo que falta leer; dentro de cada grupo, de más a menos. Lo que no hay en ningún sitio no lleva fila: se resume en `No hay: 23 materiales`.
+- Orden: primero lo que se recoge en el hall (alcanza, o `solo 64`), luego RESTOCK aunque el hall tenga una parte, luego lo que falta leer; dentro de cada grupo, de más a menos. Lo que no hay en ningún sitio no lleva fila: se resume en `No hay: 23 materiales`.
 - 15 filas como máximo. Si sobran, `y 11 más`; si entre las escondidas hay restock, `y 11 más · RESTOCK: 3`.
 - La posición se elige: izquierda o derecha, y arriba, centro o abajo. Por defecto izquierda y centro, como hasta ahora.
 
@@ -140,7 +141,7 @@ Se guardan en `config/aqhelper/options.json`. Un archivo ilegible se ignora con 
 | Cliente, render apagado | sin trabajo por frame |
 | Servidor | igual que antes: nada nuevo por tick |
 
-Los iconos son lo más caro de dibujar. Si dibujarlos cada frame pasa del tope, se guardan en la malla del panel como el texto. Las cifras medidas van al README aunque no gusten.
+Los iconos son lo más caro de dibujar, y la 1.0 ya gastaba 0,18 de los 0,2 ms: se guardan en la malla del panel como el texto. Las cifras medidas van al README aunque no gusten.
 
 ## Pruebas
 
