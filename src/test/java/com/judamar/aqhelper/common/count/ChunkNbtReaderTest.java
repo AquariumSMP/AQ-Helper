@@ -79,6 +79,17 @@ class ChunkNbtReaderTest {
         assertEquals(Map.of("minecraft:stone", new ItemCount(64, 0)), record.items());
     }
 
+    @Test void hoppersCountOnlyInABulk() {
+        NbtCompound chunk = chunk(container("minecraft:hopper", 1, 65, 2), container("minecraft:hopper", 1, 80, 2));
+        ZoneSet both = new ZoneSet(List.of(
+                new Zone("Norte", ZoneType.HALL, OW, List.of(Box.of(0, 60, 0, 15, 70, 15))),
+                new Zone("Granja", ZoneType.BULK, OW, List.of(Box.of(0, 60, 0, 15, 90, 15)))));
+        List<ContainerRecord> records = ChunkNbtReader.read(OW, 0, 0, chunk, both).orElseThrow();
+        assertEquals(List.of(new ContainerKey(OW, BlockPos.asLong(1, 80, 2))),
+                records.stream().map(ContainerRecord::key).toList());
+        assertEquals(Map.of("minecraft:stone", new ItemCount(64, 0)), records.get(0).items());
+    }
+
     @Test void containersOfAnotherChunkAreSkipped() {
         NbtCompound chunk = chunk(
                 container("minecraft:barrel", 1, 65, 2),

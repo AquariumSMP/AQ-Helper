@@ -3,7 +3,7 @@
   "id": "aqhelper",
   "version": "${version}",
   "name": "AQ-Helper",
-  "description": "Encuentra en el storage de AquariumSMP los materiales de una litematica y avisa cuándo pedir restock.",
+  "description": "Encuentra en el storage de AquariumSMP los materiales de una litematica y dice a qué hall llega el restock.",
   "license": "MIT",
   "icon": "assets/aqhelper/icon.png",
   "environment": "*",

@@ -134,6 +134,50 @@ public class StorageReaderGameTest implements FabricGameTest {
                 .completeIfSuccessful();
     }
 
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_reader_bulk_hopper")
+    public void bulkHopperCountsUntilItGivesTheItemAway(TestContext context) {
+        BlockPos hopper = place(context, CHEST.up(), Blocks.HOPPER.getDefaultState(), new ItemStack(Items.STONE));
+        StorageReader reader = start(context, ZoneType.BULK);
+        long[] opened = {-1};
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> expect(context, reader, hopper, "minecraft:stone", 1, 0))
+                .createAndAdd(() -> {
+                    if (opened[0] < 0) {
+                        opened[0] = context.getTick();
+                        place(context, CHEST, Blocks.CHEST.getDefaultState());
+                    }
+                    expect(context, reader, hopper.down(), "minecraft:stone", 1, 0);
+                    context.assertTrue(reader.index().get(key(context, hopper)) == null, "la tolva sigue contando");
+                    context.assertTrue(context.getTick() - opened[0] <= 40, "la tolva tardó más de 40 ticks");
+                    reader.stop();
+                })
+                .completeIfSuccessful();
+    }
+
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_reader_emptied", tickLimit = 200)
+    public void anEmptiedDoubleChestIsRememberedUntilItHoldsSomething(TestContext context) {
+        BlockPos left = place(context, CHEST, half(ChestType.LEFT), new ItemStack(Items.STONE));
+        BlockPos right = place(context, CHEST.east(), half(ChestType.RIGHT), new ItemStack(Items.STONE));
+        StorageReader reader = start(context);
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> {
+                    expect(context, reader, left, "minecraft:stone", 1, 0);
+                    expect(context, reader, right, "minecraft:stone", 1, 0);
+                })
+                .createAndAdd(() -> container(context, left).setStack(0, ItemStack.EMPTY))
+                .createAndAdd(() -> context.assertTrue(reader.index().get(key(context, left)) == null
+                        && reader.index().emptied().isEmpty(), "con media llena: " + reader.index().emptied()))
+                .createAndAdd(() -> container(context, right).setStack(0, ItemStack.EMPTY))
+                .createAndAdd(() -> context.assertTrue(reader.index().emptied().size() == 2,
+                        "vaciado: " + reader.index().emptied()))
+                .createAndAdd(() -> container(context, left).setStack(0, new ItemStack(Items.STONE)))
+                .createAndAdd(() -> {
+                    context.assertTrue(reader.index().emptied().isEmpty(), "sigue: " + reader.index().emptied());
+                    reader.stop();
+                })
+                .completeIfSuccessful();
+    }
+
     @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_reader_broken")
     public void brokenContainerDisappears(TestContext context) {
         BlockPos pos = place(context, CHEST, Blocks.CHEST.getDefaultState(), new ItemStack(Items.STONE));
@@ -234,11 +278,15 @@ public class StorageReaderGameTest implements FabricGameTest {
 
     /** A reader over a zone that covers this test's structure, ticked every game tick. */
     private static StorageReader start(TestContext context) {
+        return start(context, ZoneType.HALL);
+    }
+
+    private static StorageReader start(TestContext context, ZoneType type) {
         BlockPos from = context.getAbsolutePos(BlockPos.ORIGIN);
         BlockPos to = context.getAbsolutePos(new BlockPos(7, 7, 7));
         String dimension = context.getWorld().getRegistryKey().getValue().toString();
         StorageReader reader = new StorageReader(context.getWorld().getServer());
-        reader.start(new ZoneSet(List.of(new Zone("Prueba", ZoneType.HALL, dimension, List.of(
+        reader.start(new ZoneSet(List.of(new Zone("Prueba", type, dimension, List.of(
                 Box.of(from.getX(), from.getY(), from.getZ(), to.getX(), to.getY(), to.getZ()))))),
                 dimension, from.getX(), from.getZ());
         TickBudget budget = new TickBudget(900_000, System::nanoTime);

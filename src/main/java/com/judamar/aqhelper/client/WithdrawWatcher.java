@@ -1,5 +1,6 @@
 package com.judamar.aqhelper.client;
 
+import com.judamar.aqhelper.common.model.ZoneType;
 import com.judamar.aqhelper.common.search.PlacedShulkers;
 import com.judamar.aqhelper.common.search.WithdrawTracker;
 import java.util.Map;
@@ -10,6 +11,7 @@ import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.minecraft.block.BarrelBlock;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.ChestBlock;
+import net.minecraft.block.HopperBlock;
 import net.minecraft.block.ShulkerBoxBlock;
 import net.minecraft.block.enums.ChestType;
 import net.minecraft.client.MinecraftClient;
@@ -20,6 +22,7 @@ import net.minecraft.item.BlockItem;
 import net.minecraft.item.ItemPlacementContext;
 import net.minecraft.item.ItemStack;
 import net.minecraft.screen.GenericContainerScreenHandler;
+import net.minecraft.screen.HopperScreenHandler;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.ShulkerBoxScreenHandler;
 import net.minecraft.util.ActionResult;
@@ -70,7 +73,8 @@ public final class WithdrawWatcher {
         ScreenEvents.AFTER_INIT.register((client, opened, width, height) -> {
             if (client.player == null || !(opened instanceof HandledScreen<?> handled)) return;
             ScreenHandler handler = handled.getScreenHandler();
-            if (!(handler instanceof GenericContainerScreenHandler || handler instanceof ShulkerBoxScreenHandler)) {
+            if (!(handler instanceof GenericContainerScreenHandler || handler instanceof ShulkerBoxScreenHandler
+                    || handler instanceof HopperScreenHandler)) {
                 return;
             }
             if (screen != opened) decide(client, opened);
@@ -116,8 +120,13 @@ public final class WithdrawWatcher {
         World world = client.world;
         BlockState state = world.getBlockState(pos);
         boolean shulker = state.getBlock() instanceof ShulkerBoxBlock;
-        if (!(shulker || state.getBlock() instanceof ChestBlock || state.getBlock() instanceof BarrelBlock)) return;
         String dimension = dimension(world);
+        // the hoppers of a hall are not counted
+        boolean hopper = state.getBlock() instanceof HopperBlock
+                && ClientState.zones().zoneAt(dimension, pos.getX(), pos.getY(), pos.getZ())
+                        .filter(zone -> zone.type() == ZoneType.BULK).isPresent();
+        if (!(shulker || hopper || state.getBlock() instanceof ChestBlock
+                || state.getBlock() instanceof BarrelBlock)) return;
         inZone = isZoned(dimension, pos) || state.getBlock() instanceof ChestBlock
                 && state.get(ChestBlock.CHEST_TYPE) != ChestType.SINGLE
                 && isZoned(dimension, pos.offset(ChestBlock.getFacing(state)));

@@ -3,6 +3,7 @@ package com.judamar.aqhelper.common.search;
 import com.judamar.aqhelper.common.count.ContainerKey;
 import com.judamar.aqhelper.common.count.ContainerRecord;
 import com.judamar.aqhelper.common.count.ItemCount;
+import com.judamar.aqhelper.common.count.ItemCounter;
 import com.judamar.aqhelper.common.index.Progress;
 import com.judamar.aqhelper.common.model.Zone;
 import com.judamar.aqhelper.common.model.ZoneSet;
@@ -30,9 +31,10 @@ public final class ResultsBuilder {
     private static final class Sum {
         long hallLoose;
         long hallNested;
-        long bulk;
         final Set<ContainerKey> hallContainers = new HashSet<>();
         final Map<Integer, Long> halls = new TreeMap<>();
+        final Map<Integer, Long> bulks = new TreeMap<>();
+        int arriving = -1;
     }
 
     private static final class Box {
@@ -41,9 +43,11 @@ public final class ResultsBuilder {
         final Map<Integer, long[]> items = new TreeMap<>();
     }
 
-    public static ResultPacket build(int searchId, List<String> ids, List<ContainerRecord> records, ZoneSet zones,
-            Progress hall, Progress bulk, String dimension, double x, double y, double z) {
+    public static ResultPacket build(int searchId, List<String> ids, List<ContainerRecord> records,
+            List<ContainerRecord> emptied, ZoneSet zones, Progress hall, Progress bulk, String dimension,
+            double x, double y, double z) {
         List<String> hallNames = zones.names(ZoneType.HALL);
+        List<String> bulkNames = zones.names(ZoneType.BULK);
         Map<String, Integer> wanted = new HashMap<>();
         List<Sum> sums = new ArrayList<>(ids.size());
         for (String id : ids) {
@@ -55,11 +59,10 @@ public final class ResultsBuilder {
         for (ContainerRecord record : records) {
             if (Collections.disjoint(wanted.keySet(), record.items().keySet())) continue;
             ContainerKey key = record.key();
-            Optional<Zone> zone = zones.zoneAt(key.dimension(), BlockPos.unpackLongX(key.pos()),
-                    BlockPos.unpackLongY(key.pos()), BlockPos.unpackLongZ(key.pos()));
+            Optional<Zone> zone = zoneAt(zones, key);
             if (zone.isEmpty()) continue;
             boolean inHall = zone.get().type() == ZoneType.HALL;
-            int hallIndex = inHall ? hallNames.indexOf(zone.get().name()) : -1;
+            int zoneIndex = (inHall ? hallNames : bulkNames).indexOf(zone.get().name());
             ContainerKey anchor = inHall ? new ContainerKey(key.dimension(), record.anchor()) : null;
             Box box = null;
             if (key.dimension().equals(dimension)) {
@@ -75,15 +78,36 @@ public final class ResultsBuilder {
                     sum.hallLoose += count.loose();
                     sum.hallNested += count.nested();
                     sum.hallContainers.add(anchor);
-                    sum.halls.merge(hallIndex, count.total(), Long::sum);
+                    sum.halls.merge(zoneIndex, count.total(), Long::sum);
                 } else {
-                    sum.bulk += count.total();
+                    sum.bulks.merge(zoneIndex, count.total(), Long::sum);
                 }
                 if (box != null) {
                     long[] c = box.items.computeIfAbsent(index, i -> new long[2]);
                     c[0] += count.loose();
                     c[1] += count.nested();
                 }
+            }
+        }
+
+        // after the records: the bulk totals must be complete
+        for (ContainerRecord record : emptied) {
+            ContainerKey key = record.key();
+            Optional<Zone> zone = zoneAt(zones, key);
+            if (zone.isEmpty() || zone.get().type() != ZoneType.HALL) continue;
+            int hallIndex = hallNames.indexOf(zone.get().name());
+            // a chest of filled shulker boxes is restocked for what is inside them
+            boolean filled = record.items().values().stream().anyMatch(count -> count.nested() > 0);
+            for (String id : record.items().keySet()) {
+                Integer index = wanted.get(id);
+                if (index == null || filled && ItemCounter.isShulker(id)) continue;
+                Sum sum = sums.get(index);
+                if (sum.bulks.isEmpty()) continue;
+                sum.arriving = sum.arriving < 0 ? hallIndex : Math.min(sum.arriving, hallIndex);
+                if (!key.dimension().equals(dimension)) continue;
+                Box box = boxes.computeIfAbsent(record.anchor(), a -> new Box());
+                box.span = (byte) Math.max(box.span, record.span());
+                box.items.putIfAbsent(index, new long[2]);
             }
         }
 
@@ -95,11 +119,19 @@ public final class ResultsBuilder {
         }
         anchors.sort(null);
 
-        return new ResultPacket(searchId, dimension, trimmed, hall, bulk, hallNames,
-                sums.stream().map(s -> new ResultPacket.Total(s.hallLoose, s.hallNested, s.bulk,
-                        s.hallContainers.size(), s.halls.entrySet().stream()
-                                .map(e -> new ResultPacket.HallAmount(e.getKey(), e.getValue())).toList())).toList(),
+        return new ResultPacket(searchId, dimension, trimmed, hall, bulk, hallNames, bulkNames,
+                sums.stream().map(s -> new ResultPacket.Total(s.hallLoose, s.hallNested, s.hallContainers.size(),
+                        amounts(s.halls), amounts(s.bulks), s.arriving)).toList(),
                 anchors.stream().map(a -> container(a, boxes.get(a))).toList());
+    }
+
+    private static Optional<Zone> zoneAt(ZoneSet zones, ContainerKey key) {
+        return zones.zoneAt(key.dimension(), BlockPos.unpackLongX(key.pos()), BlockPos.unpackLongY(key.pos()),
+                BlockPos.unpackLongZ(key.pos()));
+    }
+
+    private static List<ResultPacket.ZoneAmount> amounts(Map<Integer, Long> zones) {
+        return zones.entrySet().stream().map(e -> new ResultPacket.ZoneAmount(e.getKey(), e.getValue())).toList();
     }
 
     private static ResultPacket.Container container(long anchor, Box box) {

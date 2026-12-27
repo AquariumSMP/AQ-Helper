@@ -59,6 +59,87 @@ class ContainerIndexTest {
     }
 
     @Test
+    void anEmptiedContainerKeepsWhatItHeld() {
+        index.put(record(-1, 1));
+        int version = index.version();
+        index.empty(record(-1, 0));
+        assertNull(index.get(record(-1, 0).key()));
+        assertEquals(List.of(record(-1, 1)), index.emptied());
+        assertNotEquals(version, index.version());
+        assertEquals(List.of(record(-1, 1).key()), index.keys(CHUNK));
+        version = index.version();
+        index.empty(record(-1, 0));
+        assertEquals(version, index.version());
+        assertEquals(List.of(record(-1, 1)), index.emptied());
+        index.put(record(-1, 2));
+        assertEquals(List.of(), index.emptied());
+        assertEquals(List.of(record(-1, 1).key()), index.keys(CHUNK));
+    }
+
+    @Test
+    void aContainerNeverSeenWithAnythingIsNotEmptied() {
+        index.empty(record(-1, 0));
+        assertEquals(List.of(), index.emptied());
+        assertEquals(0, index.version());
+    }
+
+    @Test
+    void removingForgetsAnEmptiedOne() {
+        index.put(record(-1, 1));
+        index.empty(record(-1, 0));
+        int version = index.version();
+        index.remove(record(-1, 0).key());
+        assertEquals(List.of(), index.emptied());
+        assertEquals(List.of(), index.keys(CHUNK));
+        assertNotEquals(version, index.version());
+    }
+
+    @Test
+    void halfOfADoubleChestCountsAsEmptiedOnlyWithBothHalves() {
+        // the halves are in different chunks
+        ContainerRecord left = half(-1, 1);
+        ContainerRecord right = half(0, 1);
+        index.put(left);
+        index.put(right);
+        index.empty(half(-1, 0));
+        assertEquals(List.of(), index.emptied());
+        index.empty(half(0, 0));
+        assertEquals(2, index.emptied().size());
+        index.put(left);
+        assertEquals(List.of(), index.emptied());
+    }
+
+    @Test
+    void replaceChunkKeepsTheEmptiedOnesItDoesNotBring() {
+        index.put(record(-1, 1));
+        index.put(record(-2, 1));
+        index.empty(record(-1, 0));
+        index.empty(record(-2, 0));
+        int version = index.version();
+        index.replaceChunk(CHUNK, ContainerIndex.chunkMap(List.of()));
+        assertEquals(2, index.emptied().size());
+        assertEquals(version, index.version());
+        index.replaceChunk(CHUNK, ContainerIndex.chunkMap(List.of(record(-2, 1))));
+        assertEquals(List.of(record(-1, 1)), index.emptied());
+    }
+
+    @Test
+    void clearForgetsTheEmptiedOnes() {
+        index.put(record(-1, 1));
+        index.empty(record(-1, 0));
+        int version = index.version();
+        index.clear();
+        assertEquals(List.of(), index.emptied());
+        assertNotEquals(version, index.version());
+    }
+
+    /** One half of the double chest at x -1 and 0. */
+    private static ContainerRecord half(int x, long stone) {
+        ContainerRecord record = record(x, stone);
+        return new ContainerRecord(record.key(), BlockPos.asLong(-1, 64, 0), (byte) 1, record.items());
+    }
+
+    @Test
     void snapshotIsReusedUntilAChange() {
         index.put(record(-1, 1));
         var first = index.snapshot();

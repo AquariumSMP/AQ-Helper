@@ -8,7 +8,7 @@ import com.judamar.aqhelper.common.model.ZoneSet;
 import com.judamar.aqhelper.common.model.ZoneType;
 import com.judamar.aqhelper.common.net.Protocol;
 import com.judamar.aqhelper.common.net.ResultPacket;
-import com.judamar.aqhelper.common.net.ResultPacket.HallAmount;
+import com.judamar.aqhelper.common.net.ResultPacket.ZoneAmount;
 import com.judamar.aqhelper.common.net.SearchPacket;
 import com.judamar.aqhelper.server.SearchManager;
 import com.judamar.aqhelper.server.StorageReader;
@@ -199,8 +199,35 @@ public class SearchManagerGameTest implements FabricGameTest {
                 .createAndAdd(() -> {
                     context.assertTrue(setup.sent() != null && setup.sent().hallNames().equals(List.of("Norte", "Sur"))
                             && setup.sent().totals().get(0).halls()
-                                    .equals(List.of(new HallAmount(0, 5), new HallAmount(1, 7))),
+                                    .equals(List.of(new ZoneAmount(0, 5), new ZoneAmount(1, 7))),
                             "cantidades por hall: " + setup.sent());
+                    setup.close();
+                })
+                .completeIfSuccessful();
+    }
+
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_search_arriving", tickLimit = 20000)
+    public void anEmptiedHallChestIsWhereTheRestockArrives(TestContext context) {
+        Setup setup = new Setup(context);
+        BlockPos barrel = new BlockPos(5, 2, 5);
+        context.getWorld().setBlockState(context.getAbsolutePos(barrel), Blocks.BARREL.getDefaultState());
+        ((LootableContainerBlockEntity) context.getWorld().getBlockEntity(context.getAbsolutePos(barrel)))
+                .setStack(0, new ItemStack(Items.STONE, 7));
+        Zone bulk = setup.hall("Bulk", barrel);
+        setup.zones = new ZoneSet(List.of(setup.hall("Norte", CHEST),
+                new Zone("Bulk", ZoneType.BULK, bulk.dimension(), bulk.boxes())));
+        setup.search(Items.STONE);
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> {
+                    setup.expectHallLoose(5);
+                    context.assertTrue(setup.sent().totals().get(0).arriving() == -1, "sin vaciar: " + setup.sent());
+                })
+                .createAndAdd(() -> setup.chest().setStack(0, ItemStack.EMPTY))
+                .createAndAdd(() -> {
+                    context.assertTrue(setup.sent().totals().get(0).arriving() == 0
+                            && setup.sent().containers().contains(new ResultPacket.Container(
+                                    context.getAbsolutePos(CHEST).asLong(), (byte) 0,
+                                    List.of(new ResultPacket.Entry(0, 0, 0)))), "vaciado: " + setup.sent());
                     setup.close();
                 })
                 .completeIfSuccessful();

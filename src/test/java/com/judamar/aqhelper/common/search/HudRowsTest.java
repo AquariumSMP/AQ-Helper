@@ -35,13 +35,24 @@ class HudRowsTest {
     }
 
     private static ResultPacket result(List<String> hallNames, Progress bulkRead, List<ResultPacket.Total> totals) {
-        return new ResultPacket(1, "minecraft:overworld", false, FULL, bulkRead, hallNames, totals, List.of());
+        return result(hallNames, List.of("bulk"), bulkRead, totals);
+    }
+
+    private static ResultPacket result(List<String> hallNames, List<String> bulkNames, Progress bulkRead,
+            List<ResultPacket.Total> totals) {
+        return new ResultPacket(1, "minecraft:overworld", false, FULL, bulkRead, hallNames, bulkNames, totals,
+                List.of());
     }
 
     private static ResultPacket.Total total(long loose, long nested, long bulk, int containers, long... perHall) {
-        List<ResultPacket.HallAmount> halls = new ArrayList<>();
-        for (int i = 0; i < perHall.length; i++) halls.add(new ResultPacket.HallAmount(i, perHall[i]));
-        return new ResultPacket.Total(loose, nested, bulk, containers, halls);
+        return new ResultPacket.Total(loose, nested, containers, amounts(perHall),
+                bulk == 0 ? List.of() : amounts(bulk), -1);
+    }
+
+    private static List<ResultPacket.ZoneAmount> amounts(long... perZone) {
+        List<ResultPacket.ZoneAmount> zones = new ArrayList<>();
+        for (int i = 0; i < perZone.length; i++) zones.add(new ResultPacket.ZoneAmount(i, perZone[i]));
+        return zones;
     }
 
     private static Status status(List<String> hallNames, ResultPacket.Total total, Progress bulkRead) {
@@ -61,7 +72,7 @@ class HudRowsTest {
         assertStatus(GREEN, Msg.HUD_CHEST, List.of(), total(128, 0, 0, 1), FULL);
         assertStatus(GREEN, Msg.HUD_CHESTS, List.of(6), total(1, 200, 0, 6), FULL);
         assertStatus(GOLD, Msg.HUD_CHESTS, List.of(2), total(0, 128, 0, 2), FULL);
-        assertStatus(YELLOW, Msg.HUD_RESTOCK, List.of(64L), total(64, 0, 500, 1), FULL);
+        assertStatus(YELLOW, Msg.HUD_EMPTY, List.of("Norte", 64L), total(64, 0, 500, 1, 64), FULL);
         assertStatus(RED, Msg.HUD_ONLY, List.of(64L), total(64, 0, 0, 1), FULL);
         assertStatus(RED, Msg.HUD_NONE, List.of(), total(0, 0, 0, 0), FULL);
         assertStatus(GRAY, Msg.HUD_READING, List.of(), total(64, 0, 500, 1), new Progress(4, 2, 0));
@@ -141,6 +152,40 @@ class HudRowsTest {
     }
 
     @Test
+    void theHallsRunOut() {
+        List<String> one = List.of("bulk");
+        List<String> two = List.of("oeste", "este");
+        assertRestock(one, 1, amounts(10), amounts(500), Msg.HUD_ARRIVING, "hdd11");
+        assertRestock(one, -1, amounts(10, 50), amounts(500), Msg.HUD_EMPTY, "hdd11", 68L);
+        assertRestock(one, -1, amounts(), amounts(500), Msg.HUD_BULK, 500L);
+        assertRestock(two, 0, amounts(), amounts(30, 500), Msg.HUD_ARRIVING_FROM, "hdd1", "este");
+        assertRestock(two, -1, amounts(10), amounts(60, 40), Msg.HUD_EMPTY_FROM, "hdd1", 118L, "oeste +1");
+        assertRestock(two, -1, amounts(), amounts(30, 500), Msg.HUD_BULK_PLACE, "este", 530L);
+    }
+
+    @Test
+    void freeSearchSaysWhereTheRestockComes() {
+        List<String> halls = List.of("hdd1", "hdd11");
+        var arriving = new ResultPacket.Total(0, 0, 0, List.of(), amounts(500), 1);
+        var split = new ResultPacket.Total(0, 0, 0, List.of(), amounts(30, 500), -1);
+        assertEquals(new Status(Group.RESTOCK, YELLOW, Msg.HUD_ARRIVING, List.of("hdd11")), HudRows
+                .free(List.of(STONE), result(halls, FULL, List.of(arriving))).rows().get(0).status());
+        assertEquals(new Status(Group.RESTOCK, YELLOW, Msg.HUD_BULK_PLACE, List.of("este +1", 530L)), HudRows
+                .free(List.of(STONE), result(halls, List.of("oeste", "este"), FULL, List.of(split))).rows().get(0)
+                .status());
+    }
+
+    /** 128 stone needed, halls hdd1 and hdd11. */
+    private static void assertRestock(List<String> bulkNames, int arriving, List<ResultPacket.ZoneAmount> halls,
+            List<ResultPacket.ZoneAmount> bulks, String key, Object... args) {
+        long hall = halls.stream().mapToLong(ResultPacket.ZoneAmount::amount).sum();
+        var total = new ResultPacket.Total(hall, 0, halls.size(), halls, bulks, arriving);
+        var result = result(List.of("hdd1", "hdd11"), bulkNames, FULL, List.of(total));
+        assertEquals(new Status(Group.RESTOCK, YELLOW, key, List.of(args)),
+                HudRows.states(progress(STONE, 128), result).get(STONE));
+    }
+
+    @Test
     void percentCoversBothTypes() {
         assertEquals(0, HudRows.readPercent(null));
         assertEquals(75, HudRows.readPercent(percent(new Progress(4, 2, 0))));
@@ -148,6 +193,7 @@ class HudRowsTest {
     }
 
     private static ResultPacket percent(Progress hallRead) {
-        return new ResultPacket(1, "minecraft:overworld", false, hallRead, FULL, List.of(), List.of(), List.of());
+        return new ResultPacket(1, "minecraft:overworld", false, hallRead, FULL, List.of(), List.of(), List.of(),
+                List.of());
     }
 }

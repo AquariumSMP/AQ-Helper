@@ -11,16 +11,25 @@ import net.minecraft.network.PacketByteBuf;
  * the player's dimension.
  */
 public record ResultPacket(int searchId, String dimension, boolean trimmed, Progress hall, Progress bulk,
-        List<String> hallNames, List<Total> totals, List<Container> containers) {
+        List<String> hallNames, List<String> bulkNames, List<Total> totals, List<Container> containers) {
 
-    /** index into hallNames. */
-    public record HallAmount(int index, long amount) {}
+    /** index into the names of its zone type. */
+    public record ZoneAmount(int index, long amount) {}
 
-    /** halls has only those that hold something, in the order of hallNames. */
-    public record Total(long hallLoose, long hallNested, long bulk, int hallContainers, List<HallAmount> halls) {}
+    /**
+     * halls and bulks have only those that hold something, in the order of their names. arriving is the hall with an
+     * emptied chest of the item, or -1.
+     */
+    public record Total(long hallLoose, long hallNested, int hallContainers, List<ZoneAmount> halls,
+            List<ZoneAmount> bulks, int arriving) {
+        public long bulk() {
+            return bulks.stream().mapToLong(ZoneAmount::amount).sum();
+        }
+    }
 
     public record Container(long anchor, byte span, List<Entry> items) {}
 
+    /** loose and nested 0: the container was emptied and a restock comes to it. */
     public record Entry(int idIndex, int loose, int nested) {}
 
     public void write(PacketByteBuf buf) {
@@ -31,17 +40,16 @@ public record ResultPacket(int searchId, String dimension, boolean trimmed, Prog
         writeProgress(buf, bulk);
         buf.writeVarInt(hallNames.size());
         hallNames.forEach(buf::writeString);
+        buf.writeVarInt(bulkNames.size());
+        bulkNames.forEach(buf::writeString);
         buf.writeVarInt(totals.size());
         for (Total total : totals) {
             buf.writeVarLong(total.hallLoose());
             buf.writeVarLong(total.hallNested());
-            buf.writeVarLong(total.bulk());
             buf.writeVarInt(total.hallContainers());
-            buf.writeVarInt(total.halls().size());
-            for (HallAmount hall : total.halls()) {
-                buf.writeVarInt(hall.index());
-                buf.writeVarLong(hall.amount());
-            }
+            writeAmounts(buf, total.halls());
+            writeAmounts(buf, total.bulks());
+            buf.writeVarInt(total.arriving() + 1);
         }
         buf.writeVarInt(containers.size());
         for (Container container : containers) {
@@ -63,17 +71,34 @@ public record ResultPacket(int searchId, String dimension, boolean trimmed, Prog
         Progress hall = readProgress(buf);
         Progress bulk = readProgress(buf);
         List<String> hallNames = readList(buf, () -> buf.readString());
-        List<Total> totals = readList(buf, () -> new Total(buf.readVarLong(), buf.readVarLong(), buf.readVarLong(),
-                buf.readVarInt(), readList(buf, () -> readHallAmount(buf, hallNames.size()))));
-        return new ResultPacket(searchId, dimension, trimmed, hall, bulk, hallNames, totals,
+        List<String> bulkNames = readList(buf, () -> buf.readString());
+        List<Total> totals = readList(buf, () -> new Total(buf.readVarLong(), buf.readVarLong(), buf.readVarInt(),
+                readList(buf, () -> readZoneAmount(buf, hallNames.size())),
+                readList(buf, () -> readZoneAmount(buf, bulkNames.size())), readArriving(buf, hallNames.size())));
+        return new ResultPacket(searchId, dimension, trimmed, hall, bulk, hallNames, bulkNames, totals,
                 readList(buf, () -> new Container(buf.readLong(), buf.readByte(),
                         readList(buf, () -> new Entry(buf.readVarInt(), buf.readVarInt(), buf.readVarInt())))));
     }
 
-    private static HallAmount readHallAmount(PacketByteBuf buf, int halls) {
+    private static void writeAmounts(PacketByteBuf buf, List<ZoneAmount> amounts) {
+        buf.writeVarInt(amounts.size());
+        for (ZoneAmount zone : amounts) {
+            buf.writeVarInt(zone.index());
+            buf.writeVarLong(zone.amount());
+        }
+    }
+
+    private static ZoneAmount readZoneAmount(PacketByteBuf buf, int zones) {
         int index = buf.readVarInt();
-        if (index < 0 || index >= halls) throw new IllegalArgumentException("hall index " + index);
-        return new HallAmount(index, buf.readVarLong());
+        if (index < 0 || index >= zones) throw new IllegalArgumentException("zone index " + index);
+        return new ZoneAmount(index, buf.readVarLong());
+    }
+
+    /** Sent plus one: a negative varint takes five bytes. */
+    private static int readArriving(PacketByteBuf buf, int halls) {
+        int arriving = buf.readVarInt() - 1;
+        if (arriving < -1 || arriving >= halls) throw new IllegalArgumentException("arriving hall " + arriving);
+        return arriving;
     }
 
     private static void writeProgress(PacketByteBuf buf, Progress progress) {

@@ -11,7 +11,7 @@ import com.judamar.aqhelper.common.model.Zone;
 import com.judamar.aqhelper.common.model.ZoneSet;
 import com.judamar.aqhelper.common.model.ZoneType;
 import com.judamar.aqhelper.common.net.ResultPacket;
-import com.judamar.aqhelper.common.net.ResultPacket.HallAmount;
+import com.judamar.aqhelper.common.net.ResultPacket.ZoneAmount;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -25,7 +25,8 @@ class ResultsBuilderTest {
     private final ZoneSet zones = new ZoneSet(List.of(
             new Zone("Norte", ZoneType.HALL, OW, List.of(Box.of(0, 0, 0, 5000, 100, 10))),
             new Zone("Sur", ZoneType.HALL, NETHER, List.of(Box.of(0, 0, 0, 100, 100, 10))),
-            new Zone("Almacen", ZoneType.BULK, OW, List.of(Box.of(0, 0, 20, 100, 100, 30)))));
+            new Zone("Almacen", ZoneType.BULK, OW, List.of(Box.of(0, 0, 20, 100, 100, 30))),
+            new Zone("Reserva", ZoneType.BULK, OW, List.of(Box.of(0, 0, 40, 100, 100, 50)))));
 
     private static ContainerRecord record(String dimension, int x, int z, long loose, long nested) {
         long pos = BlockPos.asLong(x, 64, z);
@@ -34,25 +35,89 @@ class ResultsBuilderTest {
     }
 
     private ResultPacket build(List<ContainerRecord> records, double x) {
+        return build(records, List.of(), x);
+    }
+
+    private ResultPacket build(List<ContainerRecord> records, List<ContainerRecord> emptied, double x) {
+        return build(List.of(STONE), records, emptied, x);
+    }
+
+    private ResultPacket build(List<String> ids, List<ContainerRecord> records, List<ContainerRecord> emptied,
+            double x) {
         Progress progress = new Progress(1, 1, 0);
-        return ResultsBuilder.build(1, List.of(STONE), records, zones, progress, progress, OW, x, 64, 0);
+        return ResultsBuilder.build(1, ids, records, emptied, zones, progress, progress, OW, x, 64, 0);
     }
 
     @Test void hallsAddUpAcrossDimensions() {
         ResultPacket result = build(List.of(record(OW, 1, 1, 100, 0), record(NETHER, 1, 1, 50, 0)), 0);
         assertEquals(List.of("Norte", "Sur"), result.hallNames());
-        assertEquals(new ResultPacket.Total(150, 0, 0, 2, List.of(new HallAmount(0, 100), new HallAmount(1, 50))), result.totals().get(0));
+        assertEquals(new ResultPacket.Total(150, 0, 2,
+                List.of(new ZoneAmount(0, 100), new ZoneAmount(1, 50)), List.of(), -1), result.totals().get(0));
     }
 
     @Test void looseAndNestedAddUpPerHall() {
         ResultPacket result = build(List.of(record(NETHER, 1, 1, 5, 7), record(OW, 1, 1, 1, 2), record(OW, 3, 1, 0, 4)), 0);
-        assertEquals(List.of(new HallAmount(0, 7), new HallAmount(1, 12)), result.totals().get(0).halls());
+        assertEquals(List.of(new ZoneAmount(0, 7), new ZoneAmount(1, 12)), result.totals().get(0).halls());
     }
 
     @Test void bulkIsCountedApart() {
         ResultPacket result = build(List.of(record(OW, 1, 25, 10, 20)), 0);
-        assertEquals(new ResultPacket.Total(0, 0, 30, 0, List.of()), result.totals().get(0));
+        assertEquals(new ResultPacket.Total(0, 0, 0, List.of(), List.of(new ZoneAmount(0, 30)), -1),
+                result.totals().get(0));
         assertEquals(1, result.containers().size());
+    }
+
+    @Test void theBulkIsSplitByZone() {
+        ResultPacket result = build(List.of(record(OW, 1, 25, 10, 0), record(OW, 1, 45, 0, 500),
+                record(OW, 3, 25, 20, 0)), 0);
+        assertEquals(List.of("Almacen", "Reserva"), result.bulkNames());
+        assertEquals(List.of(new ZoneAmount(0, 30), new ZoneAmount(1, 500)), result.totals().get(0).bulks());
+        assertEquals(530, result.totals().get(0).bulk());
+    }
+
+    @Test void anEmptiedHallChestSaysWhereTheRestockComes() {
+        ContainerRecord here = record(OW, 1, 1, 64, 0);
+        ResultPacket result = build(List.of(record(OW, 1, 25, 10, 0)), List.of(record(NETHER, 2, 1, 64, 0), here), 0);
+        assertEquals(0, result.totals().get(0).arriving());
+        assertEquals(0, result.totals().get(0).hallContainers());
+        assertTrue(result.containers().contains(new ResultPacket.Container(here.anchor(), (byte) 0,
+                List.of(new ResultPacket.Entry(0, 0, 0)))), result.containers().toString());
+        // the other one is the bulk's
+        assertEquals(2, result.containers().size());
+    }
+
+    @Test void withoutBulkNothingArrives() {
+        ResultPacket result = build(List.of(), List.of(record(OW, 1, 1, 64, 0)), 0);
+        assertEquals(-1, result.totals().get(0).arriving());
+        assertEquals(List.of(), result.containers());
+    }
+
+    @Test void anEmptiedBulkChestIsIgnored() {
+        ResultPacket result = build(List.of(record(OW, 1, 25, 10, 0)), List.of(record(OW, 3, 25, 64, 0)), 0);
+        assertEquals(-1, result.totals().get(0).arriving());
+        assertEquals(1, result.containers().size());
+    }
+
+    @Test void anEmptiedRecordDoesNotHideRealAmounts() {
+        ContainerRecord hall = record(OW, 1, 1, 7, 0);
+        ResultPacket result = build(List.of(hall, record(OW, 1, 25, 10, 0)), List.of(hall), 0);
+        assertTrue(result.containers().contains(new ResultPacket.Container(hall.anchor(), (byte) 0,
+                List.of(new ResultPacket.Entry(0, 7, 0)))), result.containers().toString());
+    }
+
+    @Test void aChestOfFilledShulkersIsRestockedForWhatIsInside() {
+        List<String> ids = List.of(STONE, "minecraft:shulker_box");
+        ContainerRecord bulk = record(OW, 1, 25, 0, 0);
+        List<ContainerRecord> records = List.of(new ContainerRecord(bulk.key(), bulk.anchor(), (byte) 0, Map.of(
+                STONE, new ItemCount(10, 0), "minecraft:shulker_box", new ItemCount(10, 0))));
+        ContainerRecord hall = record(OW, 1, 1, 0, 0);
+        ResultPacket filled = build(ids, records, List.of(new ContainerRecord(hall.key(), hall.anchor(), (byte) 0,
+                Map.of("minecraft:shulker_box", new ItemCount(2, 0), STONE, new ItemCount(0, 64)))), 0);
+        assertEquals(0, filled.totals().get(0).arriving());
+        assertEquals(-1, filled.totals().get(1).arriving());
+        ResultPacket empty = build(ids, records, List.of(new ContainerRecord(hall.key(), hall.anchor(), (byte) 0,
+                Map.of("minecraft:shulker_box", new ItemCount(2, 0)))), 0);
+        assertEquals(0, empty.totals().get(1).arriving());
     }
 
     @Test void bothHalvesAreOneContainer() {

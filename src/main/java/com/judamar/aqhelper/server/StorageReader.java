@@ -12,7 +12,9 @@ import com.judamar.aqhelper.common.index.ContainerIndex;
 import com.judamar.aqhelper.common.index.ReadProgress;
 import com.judamar.aqhelper.common.index.TickBudget;
 import com.judamar.aqhelper.common.model.ChunkKey;
+import com.judamar.aqhelper.common.model.Zone;
 import com.judamar.aqhelper.common.model.ZoneSet;
+import com.judamar.aqhelper.common.model.ZoneType;
 import com.judamar.aqhelper.mixin.ChunkAccessor;
 import com.judamar.aqhelper.mixin.ChunkStorageAccessor;
 import com.judamar.aqhelper.mixin.LootableContainerInvoker;
@@ -76,7 +78,8 @@ public final class StorageReader {
     private record Shulker(int count, NbtCompound tag) {}
 
     /** A container as the server thread saw it: loose stacks added up, shulker boxes still closed. */
-    private record Snapshot(ContainerKey key, ChestSpan box, ItemCounter counter, List<Shulker> shulkers) {
+    private record Snapshot(ContainerKey key, boolean hall, ChestSpan box, ItemCounter counter,
+            List<Shulker> shulkers) {
         /**
          * Runs on a worker. Vanilla edits a stored shulker's tag in place only in /item modify block, and its setStack
          * then marks the container, so a count torn by it is repeated.
@@ -437,16 +440,19 @@ public final class StorageReader {
     private void read(ContainerKey key, WorldChunk chunk) {
         BlockPos pos = BlockPos.fromLong(key.pos());
         // outside the zones nothing is ever indexed
-        if (zones.zoneAt(key.dimension(), pos.getX(), pos.getY(), pos.getZ()).isEmpty()) return;
+        Optional<Zone> zone = zones.zoneAt(key.dimension(), pos.getX(), pos.getY(), pos.getZ());
+        if (zone.isEmpty()) return;
         BlockEntity entity = chunk.getBlockEntity(pos);
-        if (entity == null || !isContainer(entity)) {
+        // hoppers only in a bulk: in a hall, the items its filters hold would give false results
+        if (entity == null || !isContainer(entity)
+                && !(entity.getType() == BlockEntityType.HOPPER && zone.get().type() == ZoneType.BULK)) {
             index.remove(key);
             forget(key);
             // the other half of a broken chest, even of an empty one, is not marked dirty by the game
             for (BlockPos side : List.of(pos.west(), pos.east(), pos.north(), pos.south())) {
                 ContainerKey neighbor = new ContainerKey(key.dimension(), side.asLong());
                 ChestSpan box = box(neighbor);
-                if (box != null && otherHalf(neighbor.pos(), box) == key.pos()) mark(neighbor);
+                if (box != null && box.otherHalf(neighbor.pos()) == key.pos()) mark(neighbor);
             }
             finishIfCounted(chunkOf(key));
             return;
@@ -466,7 +472,7 @@ public final class StorageReader {
                 ? ChestSpan.of(key.pos(), state.get(ChestBlock.CHEST_TYPE).asString(),
                         state.get(ChestBlock.FACING).asString())
                 : new ChestSpan(key.pos(), (byte) 0);
-        Snapshot snapshot = new Snapshot(key, span, counter, shulkers);
+        Snapshot snapshot = new Snapshot(key, zone.get().type() == ZoneType.HALL, span, counter, shulkers);
         outstanding.computeIfAbsent(chunkOf(key), k -> new HashMap<>()).put(key, snapshot);
         batch.add(snapshot);
         send(BATCH_SIZE);
@@ -511,7 +517,8 @@ public final class StorageReader {
         }
         forget(key);
         ContainerRecord old = index.get(key);
-        index.put(record);
+        if (record.items().isEmpty() && result.snapshot().hall()) index.empty(record);
+        else index.put(record);
         ChestSpan box = new ChestSpan(record.anchor(), record.span());
         rereadIfStale(key, box, box);
         if (old != null) rereadIfStale(key, new ChestSpan(old.anchor(), old.span()), box);
@@ -540,18 +547,9 @@ public final class StorageReader {
     /** Queues the half that {@code of} points to if it is known with another box than {@code current}. */
     private void rereadIfStale(ContainerKey key, ChestSpan of, ChestSpan current) {
         if (of.span() == 0) return;
-        ContainerKey half = new ContainerKey(key.dimension(), otherHalf(key.pos(), of));
+        ContainerKey half = new ContainerKey(key.dimension(), of.otherHalf(key.pos()));
         ChestSpan box = box(half);
         if (box != null && !box.equals(current)) mark(half);
-    }
-
-    private static long otherHalf(long pos, ChestSpan box) {
-        if (pos != box.anchor()) return box.anchor();
-        return switch (box.span()) {
-            case 1 -> BlockPos.add(box.anchor(), 1, 0, 0);
-            case 2 -> BlockPos.add(box.anchor(), 0, 0, 1);
-            default -> box.anchor();
-        };
     }
 
     private void readFromDisk(ChunkKey chunk) {

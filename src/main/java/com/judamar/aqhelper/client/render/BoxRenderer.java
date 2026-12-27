@@ -44,6 +44,7 @@ public final class BoxRenderer {
 
     private static final int GREEN = 0x55FF55;
     private static final int ORANGE = 0xFFAA00;
+    private static final int YELLOW = 0xFFFF55;
     private static final int WHITE = 0xFFFFFF;
     private static final int FACE_ALPHA = 64;
     private static final float GROW = 0.002f;
@@ -108,7 +109,8 @@ public final class BoxRenderer {
         ResultPacket result = ClientSearch.result();
         // right after a change of dimension the result is still the one of the dimension just left
         if (result == null || !result.dimension().equals(world.getRegistryKey().getValue().toString())) return;
-        views = BoxViews.of(ClientSearch.ids(), ClientSearch::wanted, result);
+        views = BoxViews.of(ClientSearch.ids(),
+                ClientSearch.isFree() ? id -> 1 : ClientSearch.progress()::remaining, result);
         if (views.isEmpty()) return;
         // relative to one of the boxes: absolute floats lose precision far from the origin
         origin = BlockPos.fromLong(views.get(0).anchor());
@@ -129,7 +131,7 @@ public final class BoxRenderer {
             float[] zs = {z, z + (view.span() == 2 ? 2 : 1) + 2 * GROW};
             // corners are numbered by bits: 1 is +x, 2 is +y, 4 is +z
             for (int corner : mode == VertexFormat.DrawMode.QUADS ? QUAD_CORNERS : EDGE_CORNERS) {
-                int color = view.loose() ? GREEN : ORANGE;
+                int color = color(view.kind());
                 builder.vertex(xs[corner & 1], ys[corner >> 1 & 1], zs[corner >> 2 & 1])
                         .color(color >> 16 & 255, color >> 8 & 255, color & 255, alpha).next();
             }
@@ -139,6 +141,14 @@ public final class BoxRenderer {
         buffer.upload(builder.end());
         VertexBuffer.unbind();
         return buffer;
+    }
+
+    private static int color(BoxViews.Kind kind) {
+        return switch (kind) {
+            case LOOSE -> GREEN;
+            case NESTED -> ORANGE;
+            case ARRIVING -> YELLOW;
+        };
     }
 
     private static final int[] QUAD_CORNERS = {
@@ -179,7 +189,9 @@ public final class BoxRenderer {
         for (BoxViews.Label label : all.subList(0, Math.min(all.size(), LABEL_LINES))) {
             String name = Registries.ITEM.get(new Identifier(label.itemId())).getDefaultStack().getName()
                     .getString();
-            lines.add(line(font, name + " x" + label.count(), label.nested() ? ORANGE : GREEN));
+            String text = label.kind() == BoxViews.Kind.ARRIVING
+                    ? Text.translatable(Msg.HUD_BOX_ARRIVING, name).getString() : name + " x" + label.count();
+            lines.add(line(font, text, color(label.kind())));
         }
         if (all.size() > LABEL_LINES) {
             lines.add(line(font, Text.translatable(Msg.HUD_MORE, all.size() - LABEL_LINES).getString(), WHITE));

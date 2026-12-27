@@ -52,7 +52,6 @@ public final class Msg {
     public static final String HUD_CHESTS = "aqhelper.hud.chests";
     public static final String HUD_PLACE = "aqhelper.hud.place";
     public static final String HUD_PLACE_MORE = "aqhelper.hud.place_more";
-    public static final String HUD_RESTOCK = "aqhelper.hud.restock";
     public static final String HUD_RESTOCK_COUNT = "aqhelper.hud.restock_count";
     public static final String HUD_ONLY = "aqhelper.hud.only";
     public static final String HUD_NONE = "aqhelper.hud.none";
@@ -69,6 +68,12 @@ public final class Msg {
     public static final String HUD_DONE = "aqhelper.hud.done";
     public static final String HUD_BULK = "aqhelper.hud.bulk";
     public static final String HUD_FREE = "aqhelper.hud.free";
+    public static final String HUD_ARRIVING = "aqhelper.hud.arriving";
+    public static final String HUD_ARRIVING_FROM = "aqhelper.hud.arriving_from";
+    public static final String HUD_EMPTY = "aqhelper.hud.empty";
+    public static final String HUD_EMPTY_FROM = "aqhelper.hud.empty_from";
+    public static final String HUD_BULK_PLACE = "aqhelper.hud.bulk_place";
+    public static final String HUD_BOX_ARRIVING = "aqhelper.hud.box_arriving";
     public static final String KEY_TOGGLE = "aqhelper.key.toggle";
     public static final String KEY_CATEGORY = "aqhelper.key.category";
     public static final String NO_SEARCH = "aqhelper.msg.no_search";

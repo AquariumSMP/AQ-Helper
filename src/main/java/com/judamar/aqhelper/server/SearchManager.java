@@ -263,6 +263,7 @@ public final class SearchManager {
         client.lastBuildTick = ticks;
 
         List<ContainerRecord> records = reader.index().snapshot();
+        List<ContainerRecord> emptied = reader.index().emptied();
         ZoneSet zoneSet = zones.get();
         Progress hall = reader.progress().of(ZoneType.HALL);
         Progress bulk = reader.progress().of(ZoneType.BULK);
@@ -272,8 +273,8 @@ public final class SearchManager {
         double z = search.z;
         ResultPacket sent = search.sent;
         CompletableFuture.supplyAsync(() -> {
-            ResultPacket result = ResultsBuilder.build(search.searchId, search.ids, records, zoneSet, hall, bulk,
-                    dimension, x, y, z);
+            ResultPacket result = ResultsBuilder.build(search.searchId, search.ids, records, emptied, zoneSet,
+                    hall, bulk, dimension, x, y, z);
             if (result.equals(sent)) return new Built(result, null);
             PacketByteBuf buf = PacketByteBufs.create();
             result.write(buf);

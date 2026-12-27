@@ -1,6 +1,8 @@
 package com.judamar.aqhelper.common.count;
 
+import com.judamar.aqhelper.common.model.Zone;
 import com.judamar.aqhelper.common.model.ZoneSet;
+import com.judamar.aqhelper.common.model.ZoneType;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -16,6 +18,8 @@ import net.minecraft.util.math.MathHelper;
 public final class ChunkNbtReader {
     public static final Set<String> CONTAINERS = Set.of(
             "minecraft:chest", "minecraft:trapped_chest", "minecraft:barrel", "minecraft:shulker_box");
+    /** Only in a bulk: in a hall, the items its filters hold would give false results. */
+    private static final String HOPPER = "minecraft:hopper";
 
     private ChunkNbtReader() {}
 
@@ -30,7 +34,8 @@ public final class ChunkNbtReader {
         for (int i = 0; i < entities.size(); i++) {
             NbtCompound entity = entities.getCompound(i);
             String id = entity.getString("id");
-            if (!CONTAINERS.contains(id)
+            boolean hopper = id.equals(HOPPER);
+            if (!hopper && !CONTAINERS.contains(id)
                     || !entity.contains("x", NbtElement.NUMBER_TYPE)
                     || !entity.contains("y", NbtElement.NUMBER_TYPE)
                     || !entity.contains("z", NbtElement.NUMBER_TYPE)) continue;
@@ -39,7 +44,8 @@ public final class ChunkNbtReader {
             int z = entity.getInt("z");
             // a block entity saved in another chunk's data is damage
             if (x >> 4 != chunkX || z >> 4 != chunkZ) continue;
-            if (zones.zoneAt(dimension, x, y, z).isEmpty()) continue;
+            Optional<Zone> zone = zones.zoneAt(dimension, x, y, z);
+            if (zone.isEmpty() || hopper && zone.get().type() == ZoneType.HALL) continue;
 
             // an empty shulker box is saved without Items; Items of another type is damage, not emptiness
             ItemCounter counter = new ItemCounter();

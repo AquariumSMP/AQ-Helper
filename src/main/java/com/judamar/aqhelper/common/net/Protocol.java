@@ -6,7 +6,7 @@ public final class Protocol {
     private Protocol() {}
 
     /** Bump on any incompatible change to the packets. */
-    public static final int VERSION = 2;
+    public static final int VERSION = 3;
 
     /** Client -> server: empty hello. Server -> client: varint {@link #VERSION}. */
     public static final Identifier HANDSHAKE = new Identifier("aqhelper", "handshake");

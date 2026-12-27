@@ -81,7 +81,7 @@ public final class HudRows {
         return switch (status.kind()) {
             // no hall is ever enough alone: names the biggest one and how many more hold some
             case ENOUGH -> enough(Long.MAX_VALUE, result.hallNames(), total);
-            case RESTOCK -> new Status(Group.RESTOCK, Formatting.YELLOW, Msg.HUD_BULK, List.of(total.bulk()));
+            case RESTOCK -> restock(Long.MAX_VALUE, result, total);
             case READING -> new Status(Group.UNREAD, Formatting.GRAY, Msg.HUD_READING, List.of());
             case UNREADABLE -> new Status(Group.UNREAD, Formatting.GRAY, Msg.HUD_UNREAD, List.of());
             case MISSING -> new Status(Group.NONE, Formatting.RED, Msg.HUD_NONE, List.of());
@@ -102,10 +102,30 @@ public final class HudRows {
             case ENOUGH -> enough(remaining, result.hallNames(), total);
             case READING -> new Status(Group.UNREAD, Formatting.GRAY, Msg.HUD_READING, List.of());
             case UNREADABLE -> new Status(Group.UNREAD, Formatting.GRAY, Msg.HUD_UNREAD, List.of());
-            case RESTOCK -> new Status(Group.RESTOCK, Formatting.YELLOW, Msg.HUD_RESTOCK, List.of(status.amount()));
+            case RESTOCK -> restock(status.amount(), result, total);
             case MISSING -> hall == 0 ? new Status(Group.NONE, Formatting.RED, Msg.HUD_NONE, List.of())
                     : new Status(Group.HALL, Formatting.RED, Msg.HUD_ONLY, List.of(hall));
         };
+    }
+
+    /** What to do for a material that the halls run out of. needed is what has to come from the bulk. */
+    private static Status restock(long needed, ResultPacket result, ResultPacket.Total total) {
+        ZonePlace place = ZonePlace.of(total.bulks(), needed);
+        String bulk = result.bulkNames().get(place.zone()) + (place.more() == 0 ? "" : " +" + place.more());
+        boolean several = result.bulkNames().size() > 1;
+        if (total.arriving() >= 0) {
+            String hall = result.hallNames().get(total.arriving());
+            return several ? yellow(Msg.HUD_ARRIVING_FROM, hall, bulk) : yellow(Msg.HUD_ARRIVING, hall);
+        }
+        if (!total.halls().isEmpty()) {
+            String hall = result.hallNames().get(ZonePlace.of(total.halls(), Long.MAX_VALUE).zone());
+            return several ? yellow(Msg.HUD_EMPTY_FROM, hall, needed, bulk) : yellow(Msg.HUD_EMPTY, hall, needed);
+        }
+        return several ? yellow(Msg.HUD_BULK_PLACE, bulk, total.bulk()) : yellow(Msg.HUD_BULK, total.bulk());
+    }
+
+    private static Status yellow(String key, Object... args) {
+        return new Status(Group.RESTOCK, Formatting.YELLOW, key, List.of(args));
     }
 
     private static Status enough(long remaining, List<String> hallNames, ResultPacket.Total total) {
@@ -114,8 +134,8 @@ public final class HudRows {
             return total.hallContainers() == 1 ? new Status(Group.HALL, color, Msg.HUD_CHEST, List.of())
                     : new Status(Group.HALL, color, Msg.HUD_CHESTS, List.of(total.hallContainers()));
         }
-        HallPlace place = HallPlace.of(total.halls(), remaining);
-        String name = hallNames.get(place.hall());
+        ZonePlace place = ZonePlace.of(total.halls(), remaining);
+        String name = hallNames.get(place.zone());
         return place.more() == 0 ? new Status(Group.HALL, color, Msg.HUD_PLACE, List.of(name))
                 : new Status(Group.HALL, color, Msg.HUD_PLACE_MORE, List.of(name, place.more()));
     }

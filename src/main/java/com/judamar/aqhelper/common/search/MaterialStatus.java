@@ -2,7 +2,7 @@ package com.judamar.aqhelper.common.search;
 
 import com.judamar.aqhelper.common.index.Progress;
 
-/** Where one material stands. amount is what to ask for (RESTOCK) or what nobody has (MISSING), else 0. */
+/** Where one material stands. amount is what is still missing after emptying the halls (RESTOCK, MISSING), else 0. */
 public record MaterialStatus(Kind kind, long amount) {
     public enum Kind { ENOUGH, READING, UNREADABLE, RESTOCK, MISSING }
 
@@ -13,7 +13,6 @@ public record MaterialStatus(Kind kind, long amount) {
         if (hallProgress.unreadable() > 0 || bulkProgress.unreadable() > 0) {
             return new MaterialStatus(Kind.UNREADABLE, 0);
         }
-        return bulk > 0 ? new MaterialStatus(Kind.RESTOCK, Math.min(needed - hall, bulk))
-                : new MaterialStatus(Kind.MISSING, needed - hall);
+        return new MaterialStatus(bulk > 0 ? Kind.RESTOCK : Kind.MISSING, needed - hall);
     }
 }

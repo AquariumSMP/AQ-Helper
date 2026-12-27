@@ -29,4 +29,14 @@ public record ChestSpan(long anchor, byte span) {
         long anchor = dx + dz < 0 ? BlockPos.add(pos, dx, 0, dz) : pos;
         return new ChestSpan(anchor, (byte) (dx != 0 ? 1 : 2));
     }
+
+    /** The block of the other half, or pos itself for a single chest. */
+    public long otherHalf(long pos) {
+        if (pos != anchor) return anchor;
+        return switch (span) {
+            case 1 -> BlockPos.add(anchor, 1, 0, 0);
+            case 2 -> BlockPos.add(anchor, 0, 0, 1);
+            default -> anchor;
+        };
+    }
 }

@@ -4,7 +4,7 @@
 
 Mod de Fabric para Minecraft 1.20.1, hecho para AquariumSMP. Marca en el juego qué contenedor del storage tiene cada
 material de una material list de Litematica, o cualquier item que busques, también dentro de shulkers. Si no alcanza en
-el hall pero hay en el bulk, lo dice y da la cantidad que pedir.
+el hall pero hay en el bulk, dice qué hall vaciar para que llegue el restock, o a cuál viene en camino.
 
 Solo busca dentro de las zonas registradas. No mueve items ni envía el pedido de restock.
 
@@ -27,7 +27,7 @@ el panel propio.
 1. Copia el mismo `aqhelper-<versión>.jar` a `mods/` del **servidor** y de cada **cliente** que quiera usarlo.
 2. En un jugador o en LAN basta con el cliente, porque el servidor va dentro del juego.
 
-La 1.1 no se entiende con la 1.0: el servidor y los clientes tienen que actualizar a la vez.
+La 1.2 no se entiende con la 1.1 ni con la 1.0: el servidor y los clientes tienen que actualizar a la vez.
 
 Quien no tenga el mod puede entrar igual al servidor: el mod no añade bloques ni items y solo envía datos a quien los
 pide. Esto sale del código; no se probó con un cliente sin el mod.
@@ -55,6 +55,10 @@ en cualquier dimensión. Una zona admite hasta 256 cajas y 1024 chunks.
 Un storage aparte del que también se recoge a mano, como el de una concretera, se registra como un hall con su nombre.
 La lista dirá ese nombre cuando haya que ir allí.
 
+Si el bulk tiene dos mitades que sirven a halls distintos, registra una zona bulk por mitad: la lista dirá en cuál está
+cada material. El mod no deduce a qué hall sirve cada una. La zona de un hall debe cubrir solo sus cofres: un contenedor
+por el que los items solo pasan contaría como cofre vaciado.
+
 ![Pestaña Zonas con tres halls en verde, uno llamado concretera, y un bulk en amarillo](docs/img/zonas.png)
 
 ## Buscar los materiales de una lista
@@ -70,7 +74,10 @@ los materiales ignorados no entran.
 - Cada contenedor con algo de la lista lleva una caja visible a través de las paredes. Un cofre doble es una sola caja.
 - Las etiquetas salen a 8 bloques o menos, 12 como máximo.
 - Con un contenedor del hall o del bulk abierto, se resaltan los slots que sirven.
-- Cuentan cofres, cofres trampa, barriles y shulkers colocados.
+- Verde: hay items sueltos. Naranja: solo dentro de shulkers. Amarillo, `en camino`: el cofre se vació y el restock
+  llega ahí.
+- Cuentan cofres, cofres trampa, barriles, shulkers colocados y, solo en el bulk, hoppers. Las hoppers de un hall no se
+  cuentan, porque los items de sus filtros darían resultados falsos.
 - La tecla **N** oculta y muestra todo. Se cambia en Opciones, Controles. Con todo oculto el servidor deja de trabajar
   para ese jugador.
 - **Shift** y esa misma tecla abren la ventana del mod. Agacharse es la misma tecla: agachado, N también abre la ventana.
@@ -92,7 +99,8 @@ material list queda en pausa: lo que saques se le sigue descontando, y vuelve co
 Desconectarse también termina la búsqueda.
 
 En ese panel el número es lo que hay en los halls, `hdd11 +2` es el hall que más tiene y en cuántos más hay, y `bulk 64`
-dice que solo hay en el bulk. Un item que el servidor no conoce sale como `no hay`.
+dice que solo hay en el bulk. Con varios bulks sale el nombre del que más tiene (`oeste +1 64`), y `en camino a hdd11`
+dice que su cofre de ese hall se vació y el bulk lo tiene. Un item que el servidor no conoce sale como `no hay`.
 
 ![Panel Búsqueda con cuatro items en los halls, uno solo en el bulk y uno que no hay](docs/img/busqueda.png)
 
@@ -111,7 +119,7 @@ dice que solo hay en el bulk. Un item que el servidor no conoce sale como `no ha
 
 Con el Info HUD de Litematica mostrando la lista que buscaste, el mod añade el estado de cada material a sus filas:
 
-![HUD de la material list de Litematica con el sitio de cada material en verde o naranja y un RESTOCK en amarillo](docs/img/litematica.png)
+![HUD de la material list de Litematica con el sitio de cada material en verde o naranja y el restock en amarillo](docs/img/litematica.png)
 
 Si ese HUD está apagado o enseña otra lista, sale el panel del mod:
 
@@ -124,7 +132,10 @@ En la pestaña **Opciones** se elige usar siempre el panel, y en cuál de seis p
 | `6 cofres` | verde | Alcanza en el hall. Con varios halls sale el nombre del primero que alcanza él solo. |
 | `hdd11 +1` | verde | Ningún hall alcanza solo: el que más tiene, y cuántos más hacen falta. |
 | `6 cofres`, `hdd11` | naranja | Lo mismo, pero todo está dentro de shulkers. |
-| `RESTOCK 64` | amarillo | No alcanza en el hall y hay en el bulk. El número es lo que hay que pedir. |
+| `vacía hdd11 · faltan 64` | amarillo | No alcanza en los halls y hay en el bulk. Vacía del todo su cofre en ese hall, que es el que más tiene: al quedar vacío pide el restock solo; con un item dentro no. El número es lo que falta además de lo que hay en los halls, y puede ser más de lo que tiene el bulk. |
+| `en camino a hdd11` | amarillo | Su cofre en ese hall se vació y hay en el bulk: espera ahí. |
+| `bulk 500` | amarillo | En los halls no hay nada. El número es todo lo que hay en el bulk. |
+| `oeste 500`, `... (oeste +1)` | amarillo | Con dos o más bulks sale el nombre del que alcanza solo, o el que más tiene y cuántos más hacen falta. |
 | `solo 64` | rojo | No alcanza en el hall y el bulk no tiene. El número es lo que hay en el hall. |
 | `no hay` | rojo | No hay nada en las zonas. En el panel se resume: `No hay: 23 materiales`. |
 | `leyendo` | gris | Todavía no alcanza con lo leído; falta terminar de leer. |
@@ -136,7 +147,7 @@ Líneas sueltas:
 | Texto | Significado |
 |---|---|
 | `leyendo 40 %` | Avance de la primera lectura. |
-| `y 11 más · RESTOCK: 3` | El panel muestra 15 materiales; entre los que no caben hay 3 que pedir. |
+| `y 11 más · RESTOCK: 3` | El panel muestra 15 materiales; entre los que no caben hay 3 que no alcanzan en los halls y están en el bulk. |
 | `Todo recogido` | No queda nada pendiente. |
 | `chunks sin leer: 3` | Chunks guardados antes de 1.18 o que no se pudieron leer: hay que entrar una vez en ellos. Solo en el panel. |
 | `Solo se muestran los 2000 contenedores más cercanos` | Hay más contenedores de los que se marcan. Solo en el panel. |
@@ -157,7 +168,9 @@ Una búsqueda admite 512 materiales; si la lista tiene más, se buscan los 512 q
   como storage.
 - Los servidores detrás de la misma dirección de proxy comparten el avance guardado.
 - Los chunks guardados antes de 1.18 no se pueden leer hasta que alguien entre en ellos.
-- Las hoppers no se cuentan.
+- Un cofre vacío solo cuenta como vaciado si el mod lo vio antes con algo. Esa memoria se pierde al reiniciar el
+  servidor, al crear o borrar una zona y un minuto después de que termine la última búsqueda de todos los jugadores.
+- `en camino` se deduce de que el cofre se vació y el bulk tiene ese item. El mod no comprueba que el restock funcione.
 - De un contenedor con más de 32 materiales de la lista solo se envían los 32 más abundantes, así que su caja puede
   desaparecer mientras la lista sigue contando el resto.
 - Lo que falta nunca pasa de lo que pedía la lista al empezar la búsqueda. Si ya sacaste algo de un material, guardar
@@ -174,7 +187,8 @@ Una búsqueda admite 512 materiales; si la lista tiene más, se buscan los 512 q
 | Cliente | `config/aqhelper/progress`: lista y avance de cada servidor y cuenta |
 | Cliente | `config/aqhelper/options.json`: las opciones |
 
-El índice del storage solo está en memoria y se rehace con la siguiente búsqueda.
+El índice del storage solo está en memoria y se rehace con la siguiente búsqueda. La memoria de los cofres vaciados
+también está solo ahí, y no se puede rehacer.
 
 ## Mediciones
 
