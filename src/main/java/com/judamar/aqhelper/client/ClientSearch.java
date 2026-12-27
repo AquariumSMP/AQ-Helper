@@ -80,12 +80,16 @@ public final class ClientSearch {
 
     /** The server has the mod: bring back what was saved for it. */
     static void connected(MinecraftClient client) {
+        // the answer can be handled after a disconnect
+        if (client.player == null) return;
         var entry = client.getCurrentServerEntry();
         String key = entry != null ? entry.address
                 : client.getServer() != null ? "local-"
                         // the folder: two worlds can share their name
                         + client.getServer().getSavePath(WorldSavePath.ROOT).normalize().getFileName()
                 : "unknown";
+        // two accounts of one instance must not share it
+        key += "-" + client.player.getUuid();
         try {
             progress = STORE.load(key).orElse(null);
             server = key;

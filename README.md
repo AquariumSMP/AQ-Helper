@@ -36,6 +36,8 @@ Si el cliente tiene el mod y el servidor no, o usan versiones distintas del prot
 | Crear y borrar zonas | op (nivel 2) |
 | Buscar | cualquier jugador con el mod |
 
+En un jugador o en LAN sin trucos activados el anfitrión no es op y no puede crear zonas.
+
 ## Registrar zonas
 
 1. Marca el área con la selección de área de Litematica. Varias subregiones cuentan como una sola zona con varias cajas.
@@ -94,7 +96,7 @@ hall, `hall` va seguido de los nombres de los halls que lo tienen.
 | `leyendo · hall 64` | Todavía no alcanza con lo leído; falta terminar de leer. |
 | `sin leer` | No alcanza con lo leído y quedan chunks que no se pudieron leer. |
 | `leyendo 40 %` | Avance de la primera lectura. |
-| `3 chunks sin leer: hay que entrar una vez en la zona` | Chunks guardados antes de 1.18 o que no se pudieron leer. |
+| `chunks sin leer: 3 · hay que entrar una vez en la zona` | Chunks guardados antes de 1.18 o que no se pudieron leer. |
 | `Solo se muestran los 2000 contenedores más cercanos` | Hay más contenedores de los que se marcan. |
 | `y 4 más` | La lista muestra 15 materiales. |
 | `Todo recogido` | No queda nada pendiente. |
@@ -112,13 +114,16 @@ Una búsqueda admite 512 materiales; si la lista tiene más, se buscan los 512 q
 - Los servidores detrás de la misma dirección de proxy comparten el avance guardado.
 - Los chunks guardados antes de 1.18 no se pueden leer hasta que alguien entre en ellos.
 - Las hoppers no se cuentan.
+- De un contenedor con más de 32 materiales de la lista solo se envían los 32 más abundantes, así que su caja puede
+  desaparecer mientras la lista sigue contando el resto.
+- Depositar sube lo que falta como mucho en lo que llevabas al empezar la búsqueda.
 
 ## Dónde se guardan los archivos
 
 | Dónde | Archivo |
 |---|---|
 | Servidor | `<mundo>/aq-helper/zones.json`: las zonas |
-| Cliente | `config/aqhelper/progress`: lista y avance de cada servidor |
+| Cliente | `config/aqhelper/progress`: lista y avance de cada servidor y cuenta |
 
 El índice del storage solo está en memoria y se rehace con la siguiente búsqueda.
 
@@ -181,6 +186,7 @@ montar el caso.
 - Un servidor dedicado a través de una red real.
 - Un jugador sin op en un servidor.
 - Sodium, Iris y shaders en un cliente en marcha.
+- Fabric Loader 0.14.21.
 
 ## Compilar y probar
 
@@ -203,6 +209,8 @@ log la media y el máximo de su tiempo por tick y por frame, cada 200 muestras.
 ```
 
 El resultado sale en las líneas `AQ-Helper bench:` del log. Los tiempos dependen del equipo y de lo que esté ejecutando.
+La tarea termina como fallida cuando el percentil 99 pasa de 1 ms, como en 3 de las 5 ejecuciones de las tablas. La fila
+"Cambio visto en, como mucho" sale de 5 cambios por búsqueda. El envío del resultado no está en las cifras por tick.
 
 ### Con otros mods de servidor
 
@@ -210,5 +218,6 @@ Copia sus jars a `run-compat/mods/` y ejecuta `./gradlew runGametest -Pcompat`.
 
 ## Versiones y licencia
 
-Cada push y pull request ejecuta `./gradlew build` en GitHub Actions. Un push a `main` o a una rama `mc-*` publica además
-una release con el jar si `mod_version` de `gradle.properties` todavía no tiene una. Licencia MIT, ver `LICENSE`.
+GitHub Actions ejecuta `./gradlew build` en los push a `main` y a ramas `mc-*`, y en los pull request. Los push a esas
+ramas publican además una release con el jar, si `mod_version` de `gradle.properties` todavía no tiene una. Licencia MIT,
+ver `LICENSE`.

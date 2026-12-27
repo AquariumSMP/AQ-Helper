@@ -26,7 +26,9 @@ public abstract class GuiMaterialListMixin {
         int shortWidth = new ButtonGeneric(0, 0, -1, 20, shortText).getWidth();
         List<ButtonPlacement.Span> bottomRow = new ArrayList<>();
         ButtonPlacement.Span menu = new ButtonPlacement.Span(gui.width - 10, 0);
-        for (ButtonBase other : ((GuiBaseAccessor) gui).aqhelper$buttons()) {
+        // the accessor is not applied to a malilib that names the field differently
+        List<ButtonBase> others = gui instanceof GuiBaseAccessor accessor ? accessor.aqhelper$buttons() : List.of();
+        for (ButtonBase other : others) {
             ButtonPlacement.Span span = new ButtonPlacement.Span(other.getX(), other.getWidth());
             // the bottom row only exists on narrow screens
             if (other.getY() == gui.height - 22) bottomRow.add(span);

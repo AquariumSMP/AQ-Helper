@@ -33,7 +33,7 @@
   "aqhelper.hud.missing": "%s %s, faltan %s",
   "aqhelper.hud.none": "no hay en hall ni bulk",
   "aqhelper.hud.reading": "leyendo · %s %s",
-  "aqhelper.hud.unreadable": "%s chunks sin leer: hay que entrar una vez en la zona",
+  "aqhelper.hud.unreadable": "chunks sin leer: %s · hay que entrar una vez en la zona",
   "aqhelper.hud.unread": "sin leer",
   "aqhelper.hud.title": "AQ-Helper · %s",
   "aqhelper.hud.progress": "leyendo %s %%",

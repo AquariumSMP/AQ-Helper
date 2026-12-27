@@ -28,15 +28,22 @@ import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
 import net.minecraft.util.Util;
 import net.minecraft.util.WorldSavePath;
+import org.jetbrains.annotations.Nullable;
 
 /** Server-side wiring. Runs on dedicated servers and on the integrated server (single player / LAN). */
 public final class AqServer {
     private AqServer() {}
 
-    private static ZoneService service;
-    private static SearchManager searches;
-    /** Connections that said hello, by player; only touched on the server thread. */
-    private static final Map<UUID, ServerPlayNetworkHandler> clients = new HashMap<>();
+    /**
+     * One integrated server can still be saving while the next one runs (FastQuit), so whatever comes from a server
+     * other than the current one is ignored. {@code clients} holds the connections that said hello, by player, and is
+     * only touched on that server's thread.
+     */
+    private record Running(MinecraftServer server, ZoneService service, SearchManager searches,
+            Map<UUID, ServerPlayNetworkHandler> clients) {}
+
+    private static volatile @Nullable Running running;
+    private static volatile boolean tickFailed;
 
     /** Connections already warned about an unreadable packet; used from their network threads. */
     private static final Set<ServerPlayNetworkHandler> warned =
@@ -44,40 +51,34 @@ public final class AqServer {
 
     public static void init() {
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
-            service = new ZoneService(new ZoneStore(
+            // the previous one's, if it is still saving; not stop(), which would touch it from this thread
+            StorageReader.active = null;
+            ZoneService service = new ZoneService(new ZoneStore(
                     server.getSavePath(WorldSavePath.ROOT).normalize().resolve("aq-helper/zones.json")));
-            searches = new SearchManager(server, new StorageReader(server), AqServer::zones,
-                    id -> server.getPlayerManager().getPlayer(id), Util::getMeasuringTimeMs);
+            tickFailed = false;
+            running = new Running(server, service, searches(server, service), new HashMap<>());
         });
-        ServerTickEvents.END_SERVER_TICK.register(server -> {
-            if (searches != null) searches.tick();
-        });
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
-            service = null;
-            searches = null;
-            clients.clear();
-        });
+        ServerTickEvents.END_SERVER_TICK.register(AqServer::tick);
+        ServerLifecycleEvents.SERVER_STOPPING.register(AqServer::stopping);
+        ServerLifecycleEvents.SERVER_STOPPED.register(AqServer::stopped);
         // registered once: they act on whichever reader is running
         ServerChunkEvents.CHUNK_LOAD.register((world, chunk) -> {
             StorageReader reader = StorageReader.active;
-            if (reader != null) reader.chunkLoaded(world, chunk.getPos());
+            if (reader != null && of(world.getServer()) != null) reader.chunkLoaded(world, chunk.getPos());
         });
         ServerChunkEvents.CHUNK_UNLOAD.register((world, chunk) -> {
             StorageReader reader = StorageReader.active;
-            if (reader != null) reader.chunkUnloaded(world, chunk.getPos());
-        });
-        // the next world of the same game must not inherit a reader
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
-            StorageReader reader = StorageReader.active;
-            if (reader != null) reader.stop();
+            if (reader != null && of(world.getServer()) != null) reader.chunkUnloaded(world, chunk.getPos());
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             UUID id = handler.player.getUuid();
             // only this connection: a newer one of the same player stays
             server.execute(() -> {
-                clients.remove(id, handler);
+                Running current = of(server);
+                if (current == null) return;
+                current.clients().remove(id, handler);
                 ServerPlayerEntity now = server.getPlayerManager().getPlayer(id);
-                if (searches != null && (now == null || now.networkHandler == handler)) searches.disconnect(id);
+                if (now == null || now.networkHandler == handler) current.searches().disconnect(id);
             });
         });
 
@@ -88,7 +89,8 @@ public final class AqServer {
             sender.sendPacket(Protocol.HANDSHAKE, reply);
             server.execute(() -> {
                 // once per connection: a repeated hello must not resend the list
-                if (clients.put(player.getUuid(), handler) != handler) sendZones(player);
+                Running current = of(server);
+                if (current != null && current.clients().put(player.getUuid(), handler) != handler) sendZones(player);
             });
         });
 
@@ -114,7 +116,8 @@ public final class AqServer {
             try {
                 SearchPacket request = SearchPacket.read(buf);
                 server.execute(() -> {
-                    if (searches != null) searches.request(player, request);
+                    Running current = of(server);
+                    if (current != null) current.searches().request(player, request);
                 });
             } catch (RuntimeException e) {
                 unreadable(handler, "search_start", e);
@@ -123,8 +126,48 @@ public final class AqServer {
 
         ServerPlayNetworking.registerGlobalReceiver(Protocol.SEARCH_STOP, (server, player, handler, buf, sender) ->
                 server.execute(() -> {
-                    if (searches != null) searches.stop(player.getUuid());
+                    Running current = of(server);
+                    if (current != null) current.searches().stop(player.getUuid());
                 }));
+    }
+
+    private static @Nullable Running of(MinecraftServer server) {
+        Running current = running;
+        return current != null && current.server() == server ? current : null;
+    }
+
+    private static SearchManager searches(MinecraftServer server, ZoneService service) {
+        return new SearchManager(server, new StorageReader(server), service::zones,
+                id -> server.getPlayerManager().getPlayer(id), Util::getMeasuringTimeMs);
+    }
+
+    /** A bug in the search must cost the searches, not the server. */
+    private static void tick(MinecraftServer server) {
+        Running current = of(server);
+        if (current == null) return;
+        try {
+            current.searches().tick();
+        } catch (RuntimeException e) {
+            if (!tickFailed) {
+                tickFailed = true;
+                AqHelperMod.LOGGER.error("AQ-Helper: the search tick failed, dropping all searches", e);
+            }
+            // another world may have started meanwhile
+            if (running != current) return;
+            StorageReader reader = StorageReader.active;
+            if (reader != null) reader.stop();
+            running = new Running(server, current.service(), searches(server, current.service()), current.clients());
+        }
+    }
+
+    /** The next world of the same game must not inherit a reader. */
+    public static void stopping(MinecraftServer server) {
+        StorageReader reader = StorageReader.active;
+        if (reader != null && of(server) != null) reader.stop();
+    }
+
+    public static void stopped(MinecraftServer server) {
+        if (of(server) != null) running = null;
     }
 
     private static void unreadable(ServerPlayNetworkHandler handler, String packet, RuntimeException e) {
@@ -135,31 +178,35 @@ public final class AqServer {
     }
 
     public static ZoneSet zones() {
-        return service == null ? ZoneSet.EMPTY : service.zones();
+        Running current = running;
+        return current == null ? ZoneSet.EMPTY : current.service().zones();
     }
 
     public static void handleZoneCreate(ServerPlayerEntity player, ZonePackets.Create request) {
-        if (service == null) return;
+        Running current = of(player.getServer());
+        if (current == null) return;
         String dimension = player.getWorld().getRegistryKey().getValue().toString();
-        report(player, service.create(player.hasPermissionLevel(2), dimension, request), Msg.ZONE_CREATED);
+        report(current, player, current.service().create(player.hasPermissionLevel(2), dimension, request),
+                Msg.ZONE_CREATED);
     }
 
     public static void handleZoneDelete(ServerPlayerEntity player, String name) {
-        if (service == null) return;
-        report(player, service.delete(player.hasPermissionLevel(2), name), Msg.ZONE_DELETED);
+        Running current = of(player.getServer());
+        if (current == null) return;
+        report(current, player, current.service().delete(player.hasPermissionLevel(2), name), Msg.ZONE_DELETED);
     }
 
-    private static void report(ServerPlayerEntity player, Optional<String> error, String success) {
+    private static void report(Running current, ServerPlayerEntity player, Optional<String> error, String success) {
         player.sendMessage(Text.translatable(error.orElse(success)));
         if (error.isEmpty()) {
-            broadcastZones(player.getServer());
-            if (searches != null) searches.zonesChanged();
+            broadcastZones(current);
+            current.searches().zonesChanged();
         }
     }
 
-    private static void broadcastZones(MinecraftServer server) {
-        for (UUID id : clients.keySet()) {
-            ServerPlayerEntity player = server.getPlayerManager().getPlayer(id);
+    private static void broadcastZones(Running current) {
+        for (UUID id : current.clients().keySet()) {
+            ServerPlayerEntity player = current.server().getPlayerManager().getPlayer(id);
             if (player != null) sendZones(player);
         }
     }

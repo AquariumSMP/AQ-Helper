@@ -5,6 +5,7 @@ import com.judamar.aqhelper.common.count.ContainerRecord;
 import com.judamar.aqhelper.common.count.ItemCount;
 import com.judamar.aqhelper.common.index.TickBudget;
 import com.judamar.aqhelper.common.model.Box;
+import com.judamar.aqhelper.common.model.ChunkKey;
 import com.judamar.aqhelper.common.model.Zone;
 import com.judamar.aqhelper.common.model.ZoneSet;
 import com.judamar.aqhelper.common.model.ZoneType;
@@ -396,6 +397,62 @@ public class StaleDataGameTest implements FabricGameTest {
                 .completeIfSuccessful();
     }
 
+    /** A paused search does not tick its reader; what the worker finishes meanwhile must not be lost. */
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_count_paused", tickLimit = 200)
+    public void aResultThatArrivesDuringThePauseIsAppliedOnResume(TestContext context) {
+        Barrel barrel = new Barrel(context, 3300);
+        Gate gate = new Gate();
+        barrel.entity().setStack(1, gate.shulker());
+        boolean[] done = {false};
+        boolean[] ready = {false};
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> {
+                    if (!done[0]) {
+                        done[0] = true;
+                        barrel.tickUntil(gate::entered);
+                        gate.open();
+                        // inside one callback the reader is not ticked: the pause
+                        for (int i = 0; i < 20; i++) sleep();
+                        context.assertTrue(barrel.record() == null, "aplicado en pausa");
+                        barrel.start(barrel.pos);
+                        barrel.tickReader();
+                        context.assertTrue(barrel.complete() && barrel.record() != null, "se perdió el resultado");
+                        ready[0] = true;
+                    }
+                    context.assertTrue(ready[0], "el montaje no terminó");
+                    barrel.reader.stop();
+                })
+                .completeIfSuccessful();
+    }
+
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_count_session", tickLimit = 200)
+    public void aZoneChangeWithABatchInFlightKeepsNothingOfIt(TestContext context) {
+        Barrel barrel = new Barrel(context, 3500);
+        Gate gate = new Gate();
+        barrel.entity().setStack(1, gate.shulker());
+        boolean[] done = {false};
+        boolean[] ready = {false};
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> {
+                    if (!done[0]) {
+                        done[0] = true;
+                        barrel.tickUntil(gate::entered);
+                        barrel.reader.stop();
+                        // the new zone does not hold the barrel
+                        barrel.start(barrel.pos.up(10));
+                        gate.open();
+                        barrel.settle();
+                        context.assertTrue(barrel.record() == null, "entró algo de la sesión anterior: " + barrel.record());
+                        context.assertTrue(barrel.reader.index().keys(new ChunkKey(barrel.dimension(), barrel.chunk.x,
+                                barrel.chunk.z)).isEmpty(), "el índice nuevo no está vacío");
+                        ready[0] = true;
+                    }
+                    context.assertTrue(ready[0], "el montaje no terminó");
+                    barrel.reader.stop();
+                })
+                .completeIfSuccessful();
+    }
+
     /** A shulker whose tag holds its worker until opened, or throws the first time it is read. */
     private static final class Gate {
         private final CountDownLatch reading = new CountDownLatch(1);
@@ -467,11 +524,19 @@ public class StaleDataGameTest implements FabricGameTest {
             load();
             world.setBlockState(pos, Blocks.BARREL.getDefaultState());
             entity().setStack(0, new ItemStack(Items.STONE, 1));
-            String dimension = world.getRegistryKey().getValue().toString();
             reader = new StorageReader(world.getServer());
-            reader.start(new ZoneSet(List.of(new Zone("Lejos", ZoneType.BULK, dimension,
-                    List.of(Box.of(pos.getX(), 100, pos.getZ(), pos.getX(), 100, pos.getZ()))))), dimension, 0, 0);
+            start(pos);
             context.runAtEveryTick(this::tickReader);
+        }
+
+        /** Starts the reader, or resumes a running one, with a zone of one block. */
+        void start(BlockPos zone) {
+            reader.start(new ZoneSet(List.of(new Zone("Lejos", ZoneType.BULK, dimension(), List.of(Box.of(
+                    zone.getX(), zone.getY(), zone.getZ(), zone.getX(), zone.getY(), zone.getZ()))))), dimension(), 0, 0);
+        }
+
+        String dimension() {
+            return world.getRegistryKey().getValue().toString();
         }
 
         void tickReader() {

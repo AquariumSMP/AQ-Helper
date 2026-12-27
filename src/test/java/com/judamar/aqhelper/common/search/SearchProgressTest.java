@@ -81,4 +81,46 @@ class SearchProgressTest {
         assertEquals(List.of(STONE), p.ids());
         assertEquals(0, p.remaining("mod:gone"));
     }
+
+    private static SearchProgress carrying(long carried) {
+        return fromList("casa", List.of(new ListEntry(STONE, 3456, 3456)), 1, Map.of(STONE, carried));
+    }
+
+    @Test
+    void depositingMinedItemsChangesNothing() {
+        var p = carrying(0);
+        assertFalse(p.recordContainer(Map.of(STONE, 1728L), Map.of()));
+        assertEquals(3456, p.remaining(STONE));
+    }
+
+    @Test
+    void depositingCarriedItemsAddsUpToWhatWasCarried() {
+        var p = carrying(100);
+        assertTrue(p.recordContainer(Map.of(STONE, 1728L), Map.of()));
+        assertEquals(3456, p.remaining(STONE));
+        assertFalse(p.recordContainer(Map.of(STONE, 64L), Map.of()));
+    }
+
+    @Test
+    void givingBackWhatWasTakenAddsUpAgain() {
+        var p = carrying(0);
+        p.recordContainer(Map.of(), Map.of(STONE, 64L));
+        assertTrue(p.recordContainer(Map.of(STONE, 64L), Map.of()));
+        assertEquals(3456, p.remaining(STONE));
+    }
+
+    @Test
+    void takingAfterAClampedDepositCountsInFull() {
+        var p = carrying(0);
+        p.recordContainer(Map.of(STONE, 1728L), Map.of());
+        p.recordContainer(Map.of(), Map.of(STONE, 64L));
+        assertEquals(3392, p.remaining(STONE));
+    }
+
+    @Test
+    void whatWasCarriedSurvivesTheJson() {
+        var back = SearchProgress.fromJson(JsonParser.parseString(carrying(100).toJson().toString()).getAsJsonObject());
+        back.recordContainer(Map.of(STONE, 1728L), Map.of());
+        assertEquals(3456, back.remaining(STONE));
+    }
 }

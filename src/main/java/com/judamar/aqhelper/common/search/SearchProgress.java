@@ -17,6 +17,8 @@ public final class SearchProgress {
     // largest first; the order is the one of the ids on the wire
     private final Map<String, Long> needed;
     private final Map<String, Long> withdrawn = new LinkedHashMap<>();
+    /** What the player carried of the needed ids when the search started. */
+    private final Map<String, Long> carried = new LinkedHashMap<>();
     private boolean rendering;
 
     private SearchProgress(String name, boolean truncated, Map<String, Long> needed) {
@@ -37,7 +39,12 @@ public final class SearchProgress {
         open.sort(Map.Entry.<String, Long>comparingByValue().reversed());
         Map<String, Long> needed = new LinkedHashMap<>();
         open.stream().limit(SearchPacket.MAX_IDS).forEach(e -> needed.put(e.getKey(), e.getValue()));
-        return new SearchProgress(name, open.size() > SearchPacket.MAX_IDS, needed);
+        SearchProgress progress = new SearchProgress(name, open.size() > SearchPacket.MAX_IDS, needed);
+        needed.keySet().forEach(id -> {
+            long n = carried.getOrDefault(id, 0L);
+            if (n > 0) progress.carried.put(id, n);
+        });
+        return progress;
     }
 
     public String name() {
@@ -52,6 +59,7 @@ public final class SearchProgress {
     public void retainIds(Predicate<String> exists) {
         needed.keySet().removeIf(exists.negate());
         withdrawn.keySet().removeIf(exists.negate());
+        carried.keySet().removeIf(exists.negate());
     }
 
     public long remaining(String id) {
@@ -75,8 +83,11 @@ public final class SearchProgress {
         boolean changed = false;
         for (String id : needed.keySet()) {
             long taken = after.getOrDefault(id, 0L) - before.getOrDefault(id, 0L);
-            if (taken == 0) continue;
-            withdrawn.merge(id, taken, Long::sum);
+            long old = withdrawn.getOrDefault(id, 0L);
+            // what was not carried at the start never came out of storage: depositing it raises nothing
+            long now = Math.max(-carried.getOrDefault(id, 0L), old + taken);
+            if (now == old) continue;
+            withdrawn.put(id, now);
             changed = true;
         }
         return changed;
@@ -89,6 +100,7 @@ public final class SearchProgress {
         json.addProperty("truncated", truncated);
         json.add("needed", object(needed));
         json.add("withdrawn", object(withdrawn));
+        json.add("carried", object(carried));
         return json;
     }
 
@@ -101,6 +113,8 @@ public final class SearchProgress {
         progress.rendering = json.get("rendering").getAsBoolean();
         json.getAsJsonObject("withdrawn").entrySet()
                 .forEach(e -> progress.withdrawn.put(e.getKey(), e.getValue().getAsLong()));
+        json.getAsJsonObject("carried").entrySet()
+                .forEach(e -> progress.carried.put(e.getKey(), e.getValue().getAsLong()));
         return progress;
     }
 

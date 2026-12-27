@@ -3,6 +3,7 @@ package com.judamar.aqhelper.client;
 import com.judamar.aqhelper.common.search.PlacedShulkers;
 import com.judamar.aqhelper.common.search.WithdrawTracker;
 import java.util.Map;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
@@ -45,6 +46,10 @@ public final class WithdrawWatcher {
     private static boolean tracked;
 
     static void register() {
+        // after a portal or a respawn the old player would keep its whole world alive
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (opener != null && opener != client.player) forgetWorld();
+        });
         UseBlockCallback.EVENT.register((player, world, hand, hit) -> {
             // singleplayer also fires this on the server thread
             if (!world.isClient || player.isSpectator()) return ActionResult.PASS;

@@ -24,6 +24,10 @@ public class ZoneGameTest implements FabricGameTest {
         try {
             AqServer.handleZoneCreate(player, request);
             context.assertTrue(AqServer.zones().zones().size() == 1, "el op no pudo crear la zona");
+            // as another integrated server, still saving, does when it ends
+            AqServer.stopping(null);
+            AqServer.stopped(null);
+            context.assertTrue(AqServer.zones().zones().size() == 1, "otro servidor borró las zonas de este");
             AqServer.handleZoneDelete(player, "Prueba");
             context.assertTrue(AqServer.zones().zones().isEmpty(), "el op no pudo borrar la zona");
         } finally {
