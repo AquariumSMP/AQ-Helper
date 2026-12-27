@@ -189,7 +189,7 @@ public class StaleDataGameTest implements FabricGameTest {
     @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_count_change", tickLimit = 200)
     public void anOlderCountNeverReplacesANewerOne(TestContext context) {
         Barrel barrel = new Barrel(context, 1700);
-        Gate gate = new Gate(false);
+        Gate gate = new Gate();
         barrel.entity().setStack(1, gate.shulker());
         boolean[] done = {false};
         boolean[] ready = {false};
@@ -220,7 +220,7 @@ public class StaleDataGameTest implements FabricGameTest {
     @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_count_broken", tickLimit = 200)
     public void aBrokenContainerDoesNotComeBack(TestContext context) {
         Barrel barrel = new Barrel(context, 1900);
-        Gate gate = new Gate(false);
+        Gate gate = new Gate();
         barrel.entity().setStack(1, gate.shulker());
         boolean[] done = {false};
         boolean[] ready = {false};
@@ -247,7 +247,7 @@ public class StaleDataGameTest implements FabricGameTest {
     @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_count_error", tickLimit = 200)
     public void aContainerThatFailsToCountIsReadAgain(TestContext context) {
         Barrel barrel = new Barrel(context, 2100);
-        Gate gate = new Gate(true);
+        Gate gate = new Gate(new ConcurrentModificationException("edited while read"));
         barrel.entity().setStack(1, gate.shulker());
         boolean[] done = {false};
         boolean[] ready = {false};
@@ -268,6 +268,101 @@ public class StaleDataGameTest implements FabricGameTest {
                     }
                     context.assertTrue(ready[0], "el montaje no terminó");
                     barrel.reader.stop();
+                })
+                .completeIfSuccessful();
+    }
+
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_count_fatal", tickLimit = 200)
+    public void anErrorOnTheWorkerDoesNotStopTheReader(TestContext context) {
+        Barrel barrel = new Barrel(context, 2500);
+        Gate gate = new Gate(new NoClassDefFoundError("thrown on purpose"));
+        barrel.entity().setStack(1, gate.shulker());
+        boolean[] done = {false};
+        boolean[] ready = {false};
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> {
+                    if (!done[0]) {
+                        done[0] = true;
+                        barrel.tickUntil(gate::entered);
+                        barrel.tickUntil(barrel::complete);
+                        barrel.expect(1);
+                        ready[0] = true;
+                    }
+                    context.assertTrue(ready[0], "el montaje no terminó");
+                    barrel.reader.stop();
+                })
+                .completeIfSuccessful();
+    }
+
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_count_error_read", tickLimit = 200)
+    public void aFailedRecountIsNotShownAsRead(TestContext context) {
+        Barrel barrel = new Barrel(context, 2700);
+        Gate gate = new Gate(new ConcurrentModificationException("edited while read"));
+        boolean[] done = {false};
+        boolean[] ready = {false};
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> barrel.expect(1))
+                .createAndAdd(() -> {
+                    if (!done[0]) {
+                        done[0] = true;
+                        context.assertTrue(barrel.complete(), "lectura incompleta");
+                        barrel.entity().setStack(1, gate.shulker());
+                        barrel.tickUntil(() -> !barrel.complete() && gate.entered());
+                        barrel.tickUntil(barrel::complete);
+                        context.assertTrue(barrel.record().items().containsKey("minecraft:shulker_box"), "sin recontar");
+                        ready[0] = true;
+                    }
+                    context.assertTrue(ready[0], "el montaje no terminó");
+                    barrel.reader.stop();
+                })
+                .completeIfSuccessful();
+    }
+
+    /** As C2ME can do: the disk answers with what was saved before the last change. */
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_stale_early", tickLimit = 200)
+    public void aChunkThatLoadsCorrectsWhatTheDiskGave(TestContext context) {
+        Barrel barrel = new Barrel(context, 2900);
+        boolean[] done = {false};
+        boolean[] ready = {false};
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> {
+                    if (!done[0]) {
+                        done[0] = true;
+                        barrel.unload();
+                        barrel.tickUntil(barrel::complete);
+                        barrel.expect(1);
+                        barrel.load();
+                        // no mark: only the load itself can tell the reader that memory differs
+                        barrel.unmarked(() -> barrel.entity().getStack(0).setCount(32));
+                        barrel.tickUntil(() -> barrel.holds(32));
+                        ready[0] = true;
+                    }
+                    context.assertTrue(ready[0], "el montaje no terminó");
+                    barrel.close();
+                })
+                .completeIfSuccessful();
+    }
+
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_stale_marked", tickLimit = 200)
+    public void aChunkUnloadedWithAnUnreadChangeIsNotShownAsRead(TestContext context) {
+        Barrel barrel = new Barrel(context, 3100);
+        boolean[] done = {false};
+        boolean[] ready = {false};
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> barrel.expect(1))
+                .createAndAdd(() -> {
+                    if (!done[0]) {
+                        done[0] = true;
+                        context.assertTrue(barrel.complete(), "lectura incompleta");
+                        barrel.entity().setStack(0, new ItemStack(Items.STONE, 64));
+                        barrel.unload();
+                        context.assertTrue(!barrel.complete(), "leído con un cambio sin contar");
+                        barrel.tickUntil(barrel::complete);
+                        barrel.expect(64);
+                        ready[0] = true;
+                    }
+                    context.assertTrue(ready[0], "el montaje no terminó");
+                    barrel.close();
                 })
                 .completeIfSuccessful();
     }
@@ -305,10 +400,15 @@ public class StaleDataGameTest implements FabricGameTest {
     private static final class Gate {
         private final CountDownLatch reading = new CountDownLatch(1);
         private final CountDownLatch open = new CountDownLatch(1);
-        private final boolean fails;
+        private final Throwable failure;
 
-        Gate(boolean fails) {
-            this.fails = fails;
+        Gate() {
+            this.failure = null;
+        }
+
+        /** Throws this the first time instead of waiting. */
+        Gate(Throwable failure) {
+            this.failure = failure;
         }
 
         ItemStack shulker() {
@@ -318,7 +418,8 @@ public class StaleDataGameTest implements FabricGameTest {
                 public NbtCompound getCompound(String key) {
                     boolean first = reading.getCount() > 0;
                     reading.countDown();
-                    if (first && fails) throw new ConcurrentModificationException("edited while read");
+                    if (first && failure instanceof Error error) throw error;
+                    if (first && failure != null) throw (RuntimeException) failure;
                     if (first) {
                         try {
                             open.await(10, TimeUnit.SECONDS);
@@ -385,6 +486,14 @@ public class StaleDataGameTest implements FabricGameTest {
                 tickReader();
             }
             context.assertTrue(done.getAsBoolean(), "el lector no llegó: " + record());
+        }
+
+        /** Runs a change that the reader must not be told about through markDirty. */
+        void unmarked(Runnable change) {
+            var active = StorageReader.active;
+            StorageReader.active = null;
+            change.run();
+            StorageReader.active = active;
         }
 
         /** Long enough for a released result to arrive and be applied or dropped. */
