@@ -59,7 +59,7 @@ public final class ZonePackets {
         return type == 0 ? ZoneType.HALL : ZoneType.BULK;
     }
 
-    private static void writeBoxes(PacketByteBuf buf, List<Box> boxes) {
+    static void writeBoxes(PacketByteBuf buf, List<Box> boxes) {
         buf.writeVarInt(boxes.size());
         for (Box box : boxes) {
             buf.writeInt(box.minX());
@@ -71,7 +71,7 @@ public final class ZonePackets {
         }
     }
 
-    private static List<Box> readBoxes(PacketByteBuf buf) {
+    static List<Box> readBoxes(PacketByteBuf buf) {
         int count = buf.readVarInt();
         if (count < 0 || count > MAX_BOXES) throw new IllegalArgumentException("box count " + count);
         List<Box> boxes = new ArrayList<>(count);

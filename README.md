@@ -6,6 +6,8 @@ Mod de Fabric para Minecraft 1.20.1, hecho para AquariumSMP. Marca en el juego q
 material de una material list de Litematica, o cualquier item que busques, también dentro de shulkers. Si no alcanza en
 el hall pero hay en el bulk, dice qué hall vaciar para que llegue el restock, o a cuál viene en camino.
 
+También cuenta todo lo que hay en un storage, por ejemplo el de una quarry.
+
 Solo busca dentro de las zonas registradas. No mueve items ni envía el pedido de restock.
 
 ![Cajas verdes y naranjas sobre los cofres del hall, con etiquetas de item y cantidad y la lista de materiales a la izquierda](docs/img/cajas.png)
@@ -29,6 +31,8 @@ el panel propio.
 
 La 1.2 no se entiende con la 1.1 ni con la 1.0: el servidor y los clientes tienen que actualizar a la vez.
 
+La 1.3 y la 1.2 sí se entienden. Un cliente 1.3 en un servidor 1.2 tiene todo menos la pestaña Contar, que lo avisa.
+
 Quien no tenga el mod puede entrar igual al servidor: el mod no añade bloques ni items y solo envía datos a quien los
 pide. Esto sale del código; no se probó con un cliente sin el mod.
 
@@ -40,6 +44,7 @@ Si el cliente tiene el mod y el servidor no, o usan versiones distintas del prot
 |---|---|
 | Crear y borrar zonas | op (nivel 2) |
 | Buscar | cualquier jugador con el mod |
+| Contar una selección | cualquier jugador con el mod, a 128 bloques o menos |
 
 En un jugador o en LAN sin trucos activados el anfitrión no es op y no puede crear zonas.
 
@@ -104,6 +109,25 @@ dice que su cofre de ese hall se vació y el bulk lo tiene. Un item que el servi
 
 ![Panel Búsqueda con cuatro items en los halls, uno solo en el bulk y uno que no hay](docs/img/busqueda.png)
 
+## Contar un storage
+
+1. Marca el storage con la selección de área de Litematica.
+2. Pulsa **Shift + N** y abre la pestaña **Contar**.
+3. Pulsa el botón **Contar**.
+
+No hace falta ser op ni registrar zonas.
+
+- Cuentan cofres, cofres trampa, barriles, shulkers colocados y hoppers, con lo que haya dentro de los shulkers. Los
+  shulkers salen también como un item más de la lista. Un cofre doble es un solo contenedor.
+- La columna derecha es el espacio que ocuparía esa cantidad, no cuántos shulkers hay. Está vacía con menos de un stack
+  y en los propios shulkers, que no caben dentro de otro.
+- `Faltan N chunks`: solo cuentan los chunks cargados a 128 bloques o menos, sin contar la altura. El mod no carga
+  ninguno.
+- La selección admite hasta 256 cajas y 1024 chunks. El servidor hace un conteo a la vez, por orden de llegada. El
+  resultado se conserva hasta que te desconectas.
+
+![Pestaña Contar con la lista de materiales de una quarry, su cantidad y lo que ocuparía en shulkers y stacks](docs/img/contar.png)
+
 ## Cantidades
 
 `necesario = (multiplicador - 1) * total + faltante - lo que lleva el jugador`
@@ -156,6 +180,8 @@ Una búsqueda admite 512 materiales; si la lista tiene más, se buscan los 512 q
 
 ## Límites conocidos
 
+- Lo que se mueve durante un conteo puede contarse dos veces o ninguna.
+- El conteo no distingue encantamientos ni pociones.
 - El color sale de lo que hay en todos los halls juntos. Con varios, una fila verde puede nombrar uno donde ese material
   está solo en shulkers.
 - `solo 64` no dice en qué hall está; lo marcan las cajas.
@@ -231,6 +257,25 @@ recolector de basura.
 
 Con un item distinto en cada stack un cambio tarda hasta 36 ticks (1,8 s) en verse.
 
+Conteo de los mismos 2000 cofres dobles:
+
+| | primero | siguiente |
+|---|---|---|
+| Duración, en ticks | 127 (6 s) | 126 (6 s) |
+| Mediana por tick | 0,14 ms | 0,12 ms |
+| Percentil 99 | 0,56 ms | 0,52 ms |
+| Tick máximo | 1,2 ms | 0,7 ms |
+
+Con hoppers en marcha, medido aparte con Lithium y C2ME y con 1000 barriles quietos en la misma zona:
+
+| | 500 hoppers | 1000 hoppers |
+|---|---|---|
+| Conteo, en ticks | 25 | 40 |
+| Primera lectura de una búsqueda, en ticks | 107 (5 s) | 117 (6 s) |
+
+Justo después de arrancar el servidor, con 500 hoppers, son 52 y 241 ticks. En la 1.2 esa primera lectura no terminaba en
+12 s. Mientras dura, un cambio tarda en verse hasta 100 ticks (5 s).
+
 ### Cliente
 
 GTX 1050 con otro juego abierto. Frame medio, con el render apagado y encendido:
@@ -247,6 +292,11 @@ Con Sodium, Iris y los demás mods de la lista de abajo, y una lista de 9 materi
 Buscar, con 308 iconos a la vista, no cambia el frame medio: 2,8 ms abierta y 2,9 ms cerrada.
 
 ## Probado y sin probar
+
+Probado con la 1.3: tests unitarios y de juego, y el cliente real con Litematica 0.15.4 y malilib 0.16.3:
+
+- Contar en un jugador, y sin ser op en un servidor dedicado sin otros mods.
+- Un cliente 1.3 en un servidor dedicado 1.2 y un cliente 1.2 en uno 1.3: los dos conectan y buscan.
 
 Probado con la 1.1: tests unitarios y de juego, y el cliente real en un jugador:
 
@@ -268,7 +318,7 @@ montar el caso.
 
 **Sin probar:**
 
-- Un servidor dedicado.
+- Un servidor dedicado con otros mods o con varios jugadores.
 - Un proxy con varios servidores o con forwarding, y otros proxies.
 - Shaders.
 - Un cliente sin el mod.

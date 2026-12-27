@@ -83,4 +83,21 @@ public final class Msg {
     public static final String POSITION_TOP_RIGHT = "aqhelper.option.position.top_right";
     public static final String POSITION_RIGHT = "aqhelper.option.position.right";
     public static final String POSITION_BOTTOM_RIGHT = "aqhelper.option.position.bottom_right";
+
+    public static final String TAB_COUNT = "aqhelper.tab.count";
+    public static final String COUNT_NEEDS_SERVER = "aqhelper.count.needs_server";
+    public static final String COUNT_RUNNING = "aqhelper.count.running";
+    public static final String COUNT_FAILED = "aqhelper.count.failed";
+    public static final String COUNT_CONTAINER = "aqhelper.count.container";
+    public static final String COUNT_CONTAINERS = "aqhelper.count.containers";
+    public static final String COUNT_MATERIAL = "aqhelper.count.material";
+    public static final String COUNT_MATERIALS = "aqhelper.count.materials";
+    public static final String COUNT_ITEM = "aqhelper.count.item";
+    public static final String COUNT_ITEMS = "aqhelper.count.items";
+    public static final String COUNT_SHULKER = "aqhelper.count.shulker";
+    public static final String COUNT_SHULKERS = "aqhelper.count.shulkers";
+    public static final String COUNT_STACK = "aqhelper.count.stack";
+    public static final String COUNT_STACKS = "aqhelper.count.stacks";
+    public static final String COUNT_MISSING_ONE = "aqhelper.count.missing_one";
+    public static final String COUNT_MISSING = "aqhelper.count.missing";
 }

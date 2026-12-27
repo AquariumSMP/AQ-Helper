@@ -1,8 +1,6 @@
 package com.judamar.aqhelper.client.screen;
 
 import com.judamar.aqhelper.client.ClientState;
-import com.judamar.aqhelper.client.litematica.LitematicaBridge;
-import com.judamar.aqhelper.common.model.Box;
 import com.judamar.aqhelper.common.model.Msg;
 import com.judamar.aqhelper.common.model.Zone;
 import com.judamar.aqhelper.common.model.ZoneSet;
@@ -37,8 +35,7 @@ final class ZonesScreen extends TabScreen {
     private ButtonWidget saveBulk;
     private ButtonWidget delete;
     private String name = "";
-    private List<Box> selection = List.of();
-    private Text selectionLine = Text.empty();
+    private Selection selection;
     private ZoneSet shown;
     private String saving;
 
@@ -50,7 +47,7 @@ final class ZonesScreen extends TabScreen {
     protected void init() {
         super.init();
         int half = (panel - 4) / 2;
-        readSelection();
+        selection = Selection.read();
 
         nameField = new TextFieldWidget(textRenderer, left + 1, top + TOP, panel - 2, 18, Text.translatable(Msg.ZONE_NAME));
         nameField.setPlaceholder(Text.translatable(Msg.ZONE_NAME));
@@ -82,38 +79,12 @@ final class ZonesScreen extends TabScreen {
                 .dimensions(x, y, w, 20).build());
     }
 
-    /** Read once: the selection cannot change while this screen is open. */
-    private void readSelection() {
-        if (!LitematicaBridge.available()) {
-            selectionLine = Text.translatable(Msg.NEEDS_LITEMATICA);
-            return;
-        }
-        selection = LitematicaBridge.currentSelection();
-        if (selection.isEmpty()) {
-            selectionLine = Text.translatable(Msg.NO_SELECTION);
-        } else if (selection.size() > ZonePackets.MAX_BOXES) {
-            selectionLine = Text.translatable(Msg.TOO_MANY_BOXES);
-        } else {
-            selectionLine = Text.translatable(Msg.SELECTION, selection.size(), chunkCount(selection));
-        }
-    }
-
-    private static long chunkCount(List<Box> boxes) {
-        long sum = 0;
-        for (Box b : boxes) {
-            sum += ((b.maxX() >> 4) - (b.minX() >> 4) + 1L) * ((b.maxZ() >> 4) - (b.minZ() >> 4) + 1L);
-        }
-        // shortcut: a huge selection is not walked, so overlaps count twice; the server rejects it anyway
-        if (sum > 100_000) return sum;
-        return new ZoneSet(List.of(new Zone("", ZoneType.HALL, "", boxes))).chunks().size();
-    }
-
     private boolean isOp() {
         return client.player != null && client.player.hasPermissionLevel(2);
     }
 
     private void updateButtons() {
-        boolean canSave = isOp() && !name.isBlank() && !selection.isEmpty() && selection.size() <= ZonePackets.MAX_BOXES;
+        boolean canSave = isOp() && !name.isBlank() && selection.usable();
         saveHall.active = canSave;
         saveBulk.active = canSave;
         delete.active = isOp() && list != null && list.getSelectedOrNull() != null;
@@ -124,7 +95,7 @@ final class ZonesScreen extends TabScreen {
         // a taken name is rejected, so it must not count as saved
         saving = ClientState.zones().zones().stream().anyMatch(z -> z.name().equalsIgnoreCase(wanted)) ? null : wanted;
         PacketByteBuf buf = PacketByteBufs.create();
-        new ZonePackets.Create(name, type, selection).write(buf);
+        new ZonePackets.Create(name, type, selection.boxes()).write(buf);
         ClientPlayNetworking.send(Protocol.ZONE_CREATE, buf);
     }
 
@@ -166,7 +137,7 @@ final class ZonesScreen extends TabScreen {
         context.enableScissor(left, top + LIST_TOP, left + panel, bottom - 34);
         list.render(context, mouseX, mouseY, delta);
         context.disableScissor();
-        context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(selectionLine.getString(), panel),
+        context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(selection.line().getString(), panel),
                 left, top + 48, 0xAAAAAA);
         super.render(context, mouseX, mouseY, delta);
     }

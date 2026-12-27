@@ -7,6 +7,7 @@ import com.judamar.aqhelper.client.screen.TabScreen;
 import com.judamar.aqhelper.common.model.Msg;
 import com.judamar.aqhelper.common.model.Zone;
 import com.judamar.aqhelper.common.model.ZoneSet;
+import com.judamar.aqhelper.common.net.CountPackets;
 import com.judamar.aqhelper.common.net.Handshake;
 import com.judamar.aqhelper.common.net.Protocol;
 import com.judamar.aqhelper.common.net.ResultPacket;
@@ -87,6 +88,15 @@ public class AqHelperClient implements ClientModInitializer {
             }
         });
 
+        ClientPlayNetworking.registerGlobalReceiver(Protocol.COUNT_RESULT, (client, handler, buf, sender) -> {
+            try {
+                CountPackets.Result result = CountPackets.Result.read(buf);
+                client.execute(() -> ClientCount.received(result));
+            } catch (RuntimeException e) {
+                AqHelperMod.LOGGER.warn("AQ-Helper: ignored unreadable count packet: {}", e.toString());
+            }
+        });
+
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> dispatcher.register(
                 ClientCommandManager.literal("aqhelper").executes(open(TabScreen.Tab.SEARCH))
                         .then(ClientCommandManager.literal("zonas").executes(open(TabScreen.Tab.ZONES)))));
@@ -95,6 +105,7 @@ public class AqHelperClient implements ClientModInitializer {
             // a server without the mod sends no zones to replace the previous ones
             ClientState.setZones(ZoneSet.EMPTY);
             ClientSearch.reset();
+            ClientCount.reset();
             if (ClientState.HELLO.joined(ClientPlayNetworking.canSend(Protocol.HANDSHAKE))) {
                 ClientPlayNetworking.send(Protocol.HANDSHAKE, PacketByteBufs.create());
             }
@@ -111,6 +122,7 @@ public class AqHelperClient implements ClientModInitializer {
             client.execute(() -> {
                 ClientState.setZones(ZoneSet.EMPTY);
                 ClientSearch.reset();
+                ClientCount.reset();
                 BoxRenderer.close();
                 MaterialHud.close();
             });

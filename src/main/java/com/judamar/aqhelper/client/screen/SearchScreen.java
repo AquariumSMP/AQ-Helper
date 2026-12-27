@@ -168,7 +168,7 @@ final class SearchScreen extends TabScreen {
             if (id.equals(hovered)) context.fill(x + 1, y + 1, x + CELL - 1, y + CELL - 1, 0x80FFFFFF);
         }
         drawIcons(context, end);
-        drawPosition(context);
+        drawPosition(context, gridLeft + columns * CELL + 2, gridTop, CELL, rows, totalRows(), scroll);
         drawStatus(context, hovered);
         super.render(context, mouseX, mouseY, delta);
     }
@@ -191,17 +191,6 @@ final class SearchScreen extends TabScreen {
         // the cell backgrounds go under the icons
         context.draw();
         icons.draw(new Matrix4f(RenderSystem.getModelViewMatrix()).mul(context.getMatrices().peek().getPositionMatrix()));
-    }
-
-    private void drawPosition(DrawContext context) {
-        int total = totalRows();
-        if (total <= rows) return;
-        int x = gridLeft + columns * CELL + 2;
-        int track = rows * CELL;
-        int thumb = Math.max(8, track * rows / total);
-        int y = gridTop + (track - thumb) * scroll / (total - rows);
-        context.fill(x, gridTop, x + 2, gridTop + track, 0x40FFFFFF);
-        context.fill(x, y, x + 2, y + thumb, 0xFFC0C0C0);
     }
 
     /** The hovered item and how many are chosen, or why nothing can be searched. */

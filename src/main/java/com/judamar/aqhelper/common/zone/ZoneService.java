@@ -41,15 +41,22 @@ public final class ZoneService {
         String name = request.name().strip();
         if (name.isEmpty() || name.length() > ZonePackets.MAX_NAME) return Optional.of(Msg.BAD_NAME);
         List<Box> boxes = request.boxes();
-        if (boxes.isEmpty()) return Optional.of(Msg.NO_SELECTION);
-        if (boxes.size() > ZonePackets.MAX_BOXES) return Optional.of(Msg.TOO_MANY_BOXES);
-        if (!boxes.stream().allMatch(ZoneService::insideWorld)) return Optional.of(Msg.OUT_OF_WORLD);
-        if (tooManyChunks(boxes)) return Optional.of(Msg.ZONE_TOO_BIG);
+        Optional<String> problem = selectionProblem(boxes);
+        if (problem.isPresent()) return problem;
         if (find(name).isPresent()) return Optional.of(Msg.ZONE_EXISTS);
 
         List<Zone> next = new ArrayList<>(zones.zones());
         next.add(new Zone(name, request.type(), dimension, boxes));
         return apply(next);
+    }
+
+    /** Why these boxes cannot be a zone or be counted, or empty. */
+    public static Optional<String> selectionProblem(List<Box> boxes) {
+        if (boxes.isEmpty()) return Optional.of(Msg.NO_SELECTION);
+        if (boxes.size() > ZonePackets.MAX_BOXES) return Optional.of(Msg.TOO_MANY_BOXES);
+        if (!boxes.stream().allMatch(ZoneService::insideWorld)) return Optional.of(Msg.OUT_OF_WORLD);
+        if (tooManyChunks(boxes)) return Optional.of(Msg.ZONE_TOO_BIG);
+        return Optional.empty();
     }
 
     public Optional<String> delete(boolean op, String name) {

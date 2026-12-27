@@ -22,4 +22,8 @@ public final class Protocol {
     public static final Identifier RESULTS = new Identifier("aqhelper", "results");
     /** Server -> client: the whole zone list. */
     public static final Identifier ZONES = new Identifier("aqhelper", "zones");
+    /** Client -> server, see {@link CountPackets.Request}. */
+    public static final Identifier COUNT_START = new Identifier("aqhelper", "count_start");
+    /** Server -> client, see {@link CountPackets.Result}. */
+    public static final Identifier COUNT_RESULT = new Identifier("aqhelper", "count_result");
 }

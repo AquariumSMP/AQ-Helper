@@ -111,7 +111,7 @@ public record ResultPacket(int searchId, String dimension, boolean trimmed, Prog
         return new Progress(buf.readVarInt(), buf.readVarInt(), buf.readVarInt());
     }
 
-    private static <T> List<T> readList(PacketByteBuf buf, Supplier<T> element) {
+    static <T> List<T> readList(PacketByteBuf buf, Supplier<T> element) {
         int count = buf.readVarInt();
         // no preallocation: the count is not trusted
         List<T> list = new ArrayList<>();

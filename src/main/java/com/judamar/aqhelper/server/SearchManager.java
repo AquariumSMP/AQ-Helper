@@ -83,7 +83,6 @@ public final class SearchManager {
     private final Supplier<ZoneSet> zones;
     private final Function<UUID, ServerPlayerEntity> players;
     private final LongSupplier millis;
-    private final TickBudget budget = new TickBudget(BUDGET_NANOS, System::nanoTime);
     private final Map<UUID, Client> clients = new HashMap<>();
     /** Players with a request behind the gate, the oldest first. */
     private final Set<UUID> waiting = new LinkedHashSet<>();
@@ -148,13 +147,23 @@ public final class SearchManager {
         searching.stream().map(players).filter(Objects::nonNull).findFirst().ifPresent(this::startReader);
     }
 
-    /** Everything a search costs on the server thread comes out of one budget; the reader gets the rest. */
+    /** No search to run or to begin; the reader may still be paused. */
+    public boolean idle() {
+        return searching.isEmpty() && waiting.isEmpty();
+    }
+
     public void tick() {
-        if (searching.isEmpty() && waiting.isEmpty() && !paused) return;
+        tick(BUDGET_NANOS);
+    }
+
+    /** Everything a search costs on the server thread comes out of one budget; the reader gets the rest. */
+    public void tick(long nanos) {
+        if (idle() && !paused) return;
+        TickBudget budget = new TickBudget(nanos, System::nanoTime);
         budget.start();
         ticks++;
         beginOne();
-        if (!searching.isEmpty()) buildOne();
+        if (!searching.isEmpty()) buildOne(budget);
         if (!searching.isEmpty()) {
             reader.tick(budget);
         } else if (paused && ++pausedTicks >= PAUSE_TICKS) {
@@ -217,7 +226,7 @@ public final class SearchManager {
         reader.start(zones.get(), dimension(player), player.getBlockX(), player.getBlockZ());
     }
 
-    private void buildOne() {
+    private void buildOne(TickBudget budget) {
         List<UUID> gone = new ArrayList<>();
         for (UUID id : searching) {
             ServerPlayerEntity player = players.apply(id);

@@ -21,6 +21,7 @@ public abstract class TabScreen extends Screen {
 
     public enum Tab {
         SEARCH(Msg.TAB_SEARCH, SearchScreen::new),
+        COUNT(Msg.TAB_COUNT, CountScreen::new),
         ZONES(Msg.TAB_ZONES, ZonesScreen::new),
         OPTIONS(Msg.TAB_OPTIONS, OptionsScreen::new);
 
@@ -90,6 +91,16 @@ public abstract class TabScreen extends Screen {
         int w = tabWidth(panel);
         int x = left + tab.ordinal() * (w + 4);
         context.fill(x, top + 23, x + w, top + 24, 0xFFFFFFFF);
+    }
+
+    /** A bar for a list of total rows of which rows are visible from scroll; nothing when all fit. */
+    static void drawPosition(DrawContext context, int x, int y, int rowHeight, int rows, int total, int scroll) {
+        if (total <= rows) return;
+        int track = rows * rowHeight;
+        int thumb = Math.max(8, track * rows / total);
+        int at = y + (track - thumb) * scroll / (total - rows);
+        context.fill(x, y, x + 2, y + track, 0x40FFFFFF);
+        context.fill(x, at, x + 2, at + thumb, 0xFFC0C0C0);
     }
 
     @Override

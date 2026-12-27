@@ -7,7 +7,6 @@ import com.judamar.aqhelper.common.count.ChestSpan;
 import com.judamar.aqhelper.common.count.ChunkNbtReader;
 import com.judamar.aqhelper.common.count.ContainerKey;
 import com.judamar.aqhelper.common.count.ContainerRecord;
-import com.judamar.aqhelper.common.count.ItemCounter;
 import com.judamar.aqhelper.common.index.ContainerIndex;
 import com.judamar.aqhelper.common.index.ReadProgress;
 import com.judamar.aqhelper.common.index.TickBudget;
@@ -17,7 +16,6 @@ import com.judamar.aqhelper.common.model.ZoneSet;
 import com.judamar.aqhelper.common.model.ZoneType;
 import com.judamar.aqhelper.mixin.ChunkAccessor;
 import com.judamar.aqhelper.mixin.ChunkStorageAccessor;
-import com.judamar.aqhelper.mixin.LootableContainerInvoker;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import java.util.ArrayDeque;
@@ -38,7 +36,6 @@ import net.minecraft.block.ChestBlock;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.block.entity.BlockEntityType;
 import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.RegistryKey;
@@ -75,19 +72,15 @@ public final class StorageReader {
     private record DiskResult(int session, ChunkKey chunk, int request,
             Optional<Map<ContainerKey, ContainerRecord>> records, @Nullable Throwable error) {}
 
-    private record Shulker(int count, NbtCompound tag) {}
-
     /** A container as the server thread saw it: loose stacks added up, shulker boxes still closed. */
-    private record Snapshot(ContainerKey key, boolean hall, ChestSpan box, ItemCounter counter,
-            List<Shulker> shulkers) {
+    private record Snapshot(ContainerKey key, boolean hall, ChestSpan box, Contents contents) {
         /**
          * Runs on a worker. Vanilla edits a stored shulker's tag in place only in /item modify block, and its setStack
          * then marks the container, so a count torn by it is repeated.
          */
         Counted count() {
             try {
-                for (Shulker shulker : shulkers) counter.inside(shulker.count(), shulker.tag());
-                return new Counted(this, new ContainerRecord(key, box.anchor(), box.span(), counter.result()), null);
+                return new Counted(this, new ContainerRecord(key, box.anchor(), box.span(), contents.count()), null);
             } catch (Throwable e) {
                 // errors too: a batch that never comes back would hold its worker slot forever
                 return new Counted(this, null, e);
@@ -463,21 +456,9 @@ public final class StorageReader {
             return;
         }
 
-        ItemCounter counter = new ItemCounter();
-        List<Shulker> shulkers = new ArrayList<>();
-        for (ItemStack stack : ((LootableContainerInvoker) entity).aqhelper$getInvStackList()) {
-            if (stack.isEmpty()) continue;
-            String id = itemIds.computeIfAbsent(stack.getItem(), (Item item) -> Registries.ITEM.getId(item).toString());
-            counter.stack(id, stack.getCount(), null);
-            NbtCompound tag = stack.getNbt();
-            if (tag != null && ItemCounter.isShulker(id)) shulkers.add(new Shulker(stack.getCount(), tag));
-        }
-        BlockState state = entity.getCachedState();
-        ChestSpan span = state.contains(ChestBlock.CHEST_TYPE)
-                ? ChestSpan.of(key.pos(), state.get(ChestBlock.CHEST_TYPE).asString(),
-                        state.get(ChestBlock.FACING).asString())
-                : new ChestSpan(key.pos(), (byte) 0);
-        Snapshot snapshot = new Snapshot(key, zone.get().type() == ZoneType.HALL, span, counter, shulkers);
+        Contents contents = new Contents();
+        contents.add(entity, itemIds);
+        Snapshot snapshot = new Snapshot(key, zone.get().type() == ZoneType.HALL, span(entity), contents);
         outstanding.computeIfAbsent(chunkOf(key), k -> new HashMap<>()).put(key, snapshot);
         batch.add(snapshot);
         send(BATCH_SIZE);
@@ -607,7 +588,15 @@ public final class StorageReader {
         return id == null ? null : server.getWorld(RegistryKey.of(RegistryKeys.WORLD, id));
     }
 
-    private static boolean isContainer(BlockEntity entity) {
+    static ChestSpan span(BlockEntity entity) {
+        BlockState state = entity.getCachedState();
+        long pos = entity.getPos().asLong();
+        return state.contains(ChestBlock.CHEST_TYPE)
+                ? ChestSpan.of(pos, state.get(ChestBlock.CHEST_TYPE).asString(), state.get(ChestBlock.FACING).asString())
+                : new ChestSpan(pos, (byte) 0);
+    }
+
+    static boolean isContainer(BlockEntity entity) {
         BlockEntityType<?> type = entity.getType();
         return type == BlockEntityType.CHEST || type == BlockEntityType.TRAPPED_CHEST
                 || type == BlockEntityType.BARREL || type == BlockEntityType.SHULKER_BOX;

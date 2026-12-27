@@ -5,8 +5,10 @@ import com.judamar.aqhelper.common.model.Box;
 import com.judamar.aqhelper.common.model.Zone;
 import com.judamar.aqhelper.common.model.ZoneSet;
 import com.judamar.aqhelper.common.model.ZoneType;
+import com.judamar.aqhelper.common.net.CountPackets;
 import com.judamar.aqhelper.common.net.ResultPacket;
 import com.judamar.aqhelper.common.net.SearchPacket;
+import com.judamar.aqhelper.server.CountManager;
 import com.judamar.aqhelper.server.SearchManager;
 import com.judamar.aqhelper.server.StorageReader;
 import com.mojang.authlib.GameProfile;
@@ -93,6 +95,11 @@ public class StorageBenchGameTest implements FabricGameTest {
         int changedAt;
         long looseBefore;
         int worstSeen;
+        FakePlayer fake;
+        List<Box> boxes;
+        /** Null until the searches are measured. */
+        CountManager counts;
+        int counted;
         /** The searches already measured. */
         final List<Measured> searches = new ArrayList<>();
 
@@ -153,10 +160,11 @@ public class StorageBenchGameTest implements FabricGameTest {
             // neither the first save of the new chunks nor the garbage of building them is the search's
             world.getChunkManager().save(true);
             System.gc();
+            boxes = List.of(Box.of(ORIGIN.getX(), ORIGIN.getY(), ORIGIN.getZ(), ORIGIN.getX() + 63, ORIGIN.getY() + 1,
+                    ORIGIN.getZ() + 63));
             ZoneSet zones = new ZoneSet(List.of(new Zone("Bench", ZoneType.HALL,
-                    world.getRegistryKey().getValue().toString(), List.of(Box.of(ORIGIN.getX(), ORIGIN.getY(),
-                            ORIGIN.getZ(), ORIGIN.getX() + 63, ORIGIN.getY() + 1, ORIGIN.getZ() + 63)))));
-            FakePlayer fake = FakePlayer.get(world, new GameProfile(UUID.randomUUID(), "aqbench"));
+                    world.getRegistryKey().getValue().toString(), boxes)));
+            fake = FakePlayer.get(world, new GameProfile(UUID.randomUUID(), "aqbench"));
             fake.setPosition(ORIGIN.getX(), ORIGIN.getY() + 2, ORIGIN.getZ());
             player = fake.getUuid();
             reader = new StorageReader(world.getServer());
@@ -167,6 +175,10 @@ public class StorageBenchGameTest implements FabricGameTest {
         }
 
         void tick() {
+            if (counts != null) {
+                countTick();
+                return;
+            }
             if (waited++ < SETTLE_TICKS) {
                 pace();
                 return;
@@ -238,6 +250,34 @@ public class StorageBenchGameTest implements FabricGameTest {
                 restart();
                 return;
             }
+            startCount();
+        }
+
+        void startCount() {
+            counts = new CountManager(id -> fake, System::currentTimeMillis);
+            counts.request(fake, CountManager.Area.of(new CountPackets.Request(counted + 1, boxes)));
+            nanos.clear();
+            startedAt = System.nanoTime();
+        }
+
+        void countTick() {
+            long before = System.nanoTime();
+            counts.tick(SearchManager.BUDGET_NANOS);
+            nanos.add(System.nanoTime() - before);
+            if (counts.idle()) {
+                AqHelperMod.LOGGER.info("AQ-Helper bench: count {}: {} ticks ({} ms); median {} us, p99 {} us, max {} us",
+                        ++counted, nanos.size(), (System.nanoTime() - startedAt) / 1_000_000,
+                        percentile(nanos, 0.5) / 1000, percentile(nanos, 0.99) / 1000,
+                        nanos.stream().mapToLong(Long::longValue).max().orElse(0) / 1000);
+                if (counted < 2) startCount();
+                else end();
+            } else {
+                context.assertTrue(nanos.size() < 2400, "el conteo no termina");
+            }
+            pace();
+        }
+
+        void end() {
             // nothing of this is worth saving
             chests.forEach(pos -> chest(pos).clear());
             for (int x = 0; x < 4; x++) {

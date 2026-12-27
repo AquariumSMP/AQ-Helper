@@ -3,6 +3,7 @@ package com.judamar.aqhelper.server;
 import com.judamar.aqhelper.AqHelperMod;
 import com.judamar.aqhelper.common.model.Msg;
 import com.judamar.aqhelper.common.model.ZoneSet;
+import com.judamar.aqhelper.common.net.CountPackets;
 import com.judamar.aqhelper.common.net.Protocol;
 import com.judamar.aqhelper.common.net.SearchPacket;
 import com.judamar.aqhelper.common.net.ZonePackets;
@@ -39,7 +40,7 @@ public final class AqServer {
      * other than the current one is ignored. {@code clients} holds the connections that said hello, by player, and is
      * only touched on that server's thread.
      */
-    private record Running(MinecraftServer server, ZoneService service, SearchManager searches,
+    private record Running(MinecraftServer server, ZoneService service, SearchManager searches, CountManager counts,
             Map<UUID, ServerPlayNetworkHandler> clients) {}
 
     private static volatile @Nullable Running running;
@@ -56,7 +57,9 @@ public final class AqServer {
             ZoneService service = new ZoneService(new ZoneStore(
                     server.getSavePath(WorldSavePath.ROOT).normalize().resolve("aq-helper/zones.json")));
             tickFailed = false;
-            running = new Running(server, service, searches(server, service), new HashMap<>());
+            CountManager counts = new CountManager(id -> server.getPlayerManager().getPlayer(id),
+                    Util::getMeasuringTimeMs);
+            running = new Running(server, service, searches(server, service), counts, new HashMap<>());
         });
         ServerTickEvents.END_SERVER_TICK.register(AqServer::tick);
         ServerLifecycleEvents.SERVER_STOPPING.register(AqServer::stopping);
@@ -78,7 +81,10 @@ public final class AqServer {
                 if (current == null) return;
                 current.clients().remove(id, handler);
                 ServerPlayerEntity now = server.getPlayerManager().getPlayer(id);
-                if (now == null || now.networkHandler == handler) current.searches().disconnect(id);
+                if (now == null || now.networkHandler == handler) {
+                    current.searches().disconnect(id);
+                    current.counts().disconnect(id);
+                }
             });
         });
 
@@ -124,6 +130,18 @@ public final class AqServer {
             }
         });
 
+        ServerPlayNetworking.registerGlobalReceiver(Protocol.COUNT_START, (server, player, handler, buf, sender) -> {
+            try {
+                CountManager.Area area = CountManager.Area.of(CountPackets.Request.read(buf));
+                server.execute(() -> {
+                    Running current = of(server);
+                    if (current != null) current.counts().request(player, area);
+                });
+            } catch (RuntimeException e) {
+                unreadable(handler, "count_start", e);
+            }
+        });
+
         ServerPlayNetworking.registerGlobalReceiver(Protocol.SEARCH_STOP, (server, player, handler, buf, sender) ->
                 server.execute(() -> {
                     Running current = of(server);
@@ -146,7 +164,7 @@ public final class AqServer {
         Running current = of(server);
         if (current == null) return;
         try {
-            current.searches().tick();
+            tickBoth(current.searches(), current.counts());
         } catch (RuntimeException e) {
             if (!tickFailed) {
                 tickFailed = true;
@@ -156,8 +174,16 @@ public final class AqServer {
             if (running != current) return;
             StorageReader reader = StorageReader.active;
             if (reader != null) reader.stop();
-            running = new Running(server, current.service(), searches(server, current.service()), current.clients());
+            running = new Running(server, current.service(), searches(server, current.service()), current.counts(),
+                    current.clients());
         }
+    }
+
+    /** Both out of one budget: half for the searches while there is a count, which gets what they leave. */
+    public static void tickBoth(SearchManager searches, CountManager counts) {
+        long start = System.nanoTime();
+        searches.tick(counts.idle() ? SearchManager.BUDGET_NANOS : SearchManager.BUDGET_NANOS / 2);
+        counts.tick(SearchManager.BUDGET_NANOS - (System.nanoTime() - start));
     }
 
     /** The next world of the same game must not inherit a reader. */
