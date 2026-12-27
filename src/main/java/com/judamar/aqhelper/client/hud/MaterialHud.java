@@ -3,40 +3,25 @@ package com.judamar.aqhelper.client.hud;
 import com.judamar.aqhelper.client.ClientOptions;
 import com.judamar.aqhelper.client.ClientSearch;
 import com.judamar.aqhelper.client.litematica.LitematicaHud;
+import com.judamar.aqhelper.client.render.GuiMesh;
 import com.judamar.aqhelper.common.PerfLog;
 import com.judamar.aqhelper.common.model.Msg;
 import com.judamar.aqhelper.common.model.PanelPosition;
 import com.judamar.aqhelper.common.net.ResultPacket;
 import com.judamar.aqhelper.common.search.HudRows;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.systems.VertexSorter;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.function.Consumer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gl.VertexBuffer;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.render.BufferBuilder;
-import net.minecraft.client.render.DiffuseLighting;
 import net.minecraft.client.render.LightmapTextureManager;
-import net.minecraft.client.render.OverlayTexture;
 import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.item.ItemRenderer;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.json.ModelTransformationMode;
-import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.item.ItemStack;
 import net.minecraft.registry.Registries;
@@ -60,22 +45,11 @@ public final class MaterialHud {
 
     private record Cell(String text, int x, int y, int color) {}
 
-    private record Icon(ItemStack stack, int x, int y) {}
-
-    private record Mesh(RenderLayer layer, VertexBuffer buffer, boolean flat) {}
-
-    /** An item's glint only passes the depth test once the item is drawn. */
-    private static final Set<RenderLayer> GLINTS = Set.of(RenderLayer.getGlint(), RenderLayer.getDirectGlint(),
-            RenderLayer.getGlintTranslucent(), RenderLayer.getEntityGlint(), RenderLayer.getDirectEntityGlint(),
-            RenderLayer.getArmorGlint(), RenderLayer.getArmorEntityGlint());
-
     private static final PerfLog PERF = new PerfLog("hud");
-    /** Kept between rebuilds: a BufferBuilder owns native memory. */
-    private static final Map<RenderLayer, BufferBuilder> BUILDERS = new HashMap<>();
     /** In drawing order: the background first. */
-    private static final List<Mesh> meshes = new ArrayList<>();
+    private static final GuiMesh mesh = new GuiMesh();
     private static final List<Cell> cells = new ArrayList<>();
-    private static final List<Icon> icons = new ArrayList<>();
+    private static final List<GuiMesh.Icon> icons = new ArrayList<>();
     private static int width;
     private static int height;
     private static int builtVersion = -1;
@@ -103,8 +77,7 @@ public final class MaterialHud {
     }
 
     public static void close() {
-        meshes.forEach(mesh -> mesh.buffer().close());
-        meshes.clear();
+        mesh.close();
         builtWorld = null;
         builtVersion = -1;
     }
@@ -142,31 +115,14 @@ public final class MaterialHud {
                 .scale(scale, scale, 1)
                 .translate(position.x((int) (context.getScaledWindowWidth() / scale), width),
                         position.y((int) (context.getScaledWindowHeight() / scale), height), 0);
-        // the same states DrawContext.draw() flushes with
-        RenderSystem.disableDepthTest();
-        try {
-            for (Mesh mesh : meshes) {
-                if (mesh.flat()) DiffuseLighting.disableGuiDepthLighting();
-                mesh.layer().startDrawing();
-                try {
-                    mesh.buffer().bind();
-                    mesh.buffer().draw(matrix, RenderSystem.getProjectionMatrix(), RenderSystem.getShader());
-                } finally {
-                    mesh.layer().endDrawing();
-                    if (mesh.flat()) DiffuseLighting.enableGuiDepthLighting();
-                }
-            }
-        } finally {
-            VertexBuffer.unbind();
-            RenderSystem.enableDepthTest();
-        }
+        mesh.draw(matrix);
         if (PerfLog.ENABLED) PERF.add(System.nanoTime() - start);
     }
 
     /** Writes the panel, at 0,0, into static buffers: text, then icons with volume, then flat ones. */
     private static void upload(MinecraftClient client) {
         TextRenderer font = client.textRenderer;
-        batch(false, false, collect -> {
+        mesh.add(collect -> {
             VertexConsumer background = collect.getBuffer(RenderLayer.getGui());
             // the corner order of DrawContext.fill
             background.vertex(0, 0, 0).color(BACKGROUND).next();
@@ -180,54 +136,7 @@ public final class MaterialHud {
                         font.isRightToLeft());
             }
         });
-        // flat models take other lights, set while drawing: they cannot share a mesh with the rest
-        // shortcut: a compass or clock icon stays as built; rebuild by time if one ever matters
-        ItemRenderer items = client.getItemRenderer();
-        for (boolean flat : new boolean[] {false, true}) {
-            batch(flat, true, collect -> {
-                for (Icon icon : icons) {
-                    BakedModel model = items.getModel(icon.stack(), client.world, null, 0);
-                    if (model.isSideLit() == flat) continue;
-                    // the transforms of DrawContext.drawItem, with ICON instead of 16
-                    MatrixStack matrices = new MatrixStack();
-                    matrices.translate(icon.x() + ICON / 2f, icon.y() + ICON / 2f, 150);
-                    matrices.multiplyPositionMatrix(new Matrix4f().scaling(1, -1, 1));
-                    matrices.scale(ICON, ICON, ICON);
-                    items.renderItem(icon.stack(), ModelTransformationMode.GUI, false, matrices, collect,
-                            LightmapTextureManager.MAX_LIGHT_COORDINATE, OverlayTexture.DEFAULT_UV, model);
-                }
-            });
-        }
-    }
-
-    /** Collects one buffer per render layer and uploads them as meshes. */
-    private static void batch(boolean flat, boolean sorted, Consumer<VertexConsumerProvider> drawing) {
-        Map<RenderLayer, BufferBuilder> used = new LinkedHashMap<>();
-        VertexConsumerProvider collect = layer -> used.computeIfAbsent(layer, key -> {
-            BufferBuilder builder = BUILDERS.computeIfAbsent(key, k -> new BufferBuilder(256));
-            builder.begin(key.getDrawMode(), key.getVertexFormat());
-            return builder;
-        });
-        try {
-            drawing.accept(collect);
-            List<RenderLayer> layers = new ArrayList<>(used.keySet());
-            layers.sort(Comparator.comparing(GLINTS::contains));
-            for (RenderLayer layer : layers) {
-                BufferBuilder builder = used.get(layer);
-                // shows the inside of translucent blocks
-                if (sorted) builder.setSorter(VertexSorter.BY_Z);
-                VertexBuffer buffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
-                meshes.add(new Mesh(layer, buffer, flat));
-                buffer.bind();
-                buffer.upload(builder.end());
-            }
-        } finally {
-            VertexBuffer.unbind();
-            // a failed build must not leave a builder open for the next one
-            used.values().forEach(builder -> {
-                if (builder.isBuilding()) builder.end().release();
-            });
-        }
+        mesh.addIcons(icons, ICON);
     }
 
     private static void rebuild(TextRenderer font) {
@@ -261,7 +170,7 @@ public final class MaterialHud {
         for (int i = 0; i < rows.size(); i++) {
             HudRows.Status status = rows.get(i).status();
             String amount = amount(rows.get(i));
-            icons.add(new Icon(stacks.get(i), PAD, height + (ROW - ICON) / 2));
+            icons.add(new GuiMesh.Icon(stacks.get(i), PAD, height + (ROW - ICON) / 2));
             // the 8 pixels of the glyphs, centred in the row
             height += (ROW - 8) / 2;
             cell(font, names.get(i), nameX, WHITE);

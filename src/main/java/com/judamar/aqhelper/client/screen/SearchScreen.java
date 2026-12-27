@@ -2,8 +2,10 @@ package com.judamar.aqhelper.client.screen;
 
 import com.judamar.aqhelper.client.ClientSearch;
 import com.judamar.aqhelper.client.ClientState;
+import com.judamar.aqhelper.client.render.GuiMesh;
 import com.judamar.aqhelper.common.model.Msg;
 import com.judamar.aqhelper.common.search.ItemPicker;
+import com.mojang.blaze3d.systems.RenderSystem;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -16,6 +18,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.registry.Registries;
 import net.minecraft.text.Text;
 import net.minecraft.util.math.MathHelper;
+import org.joml.Matrix4f;
 import org.lwjgl.glfw.GLFW;
 
 /** Picks items from a grid and searches them without a material list. */
@@ -25,6 +28,9 @@ final class SearchScreen extends TabScreen {
 
     private final Map<String, ItemStack> stacks = new HashMap<>();
     private final ItemPicker picker;
+    /** The icons shown: drawing hundreds one by one costs several times the rest of the frame. */
+    private final GuiMesh icons = new GuiMesh();
+    private boolean built;
     private TextFieldWidget field;
     private String query = "";
     private int columns;
@@ -50,6 +56,7 @@ final class SearchScreen extends TabScreen {
     @Override
     protected void init() {
         super.init();
+        dropIcons(); // a new layout, also after a resource reload
         field = new TextFieldWidget(textRenderer, left + 1, top + TOP, panel - 2, 16, Text.translatable(Msg.ITEM_FILTER));
         field.setPlaceholder(Text.translatable(Msg.ITEM_FILTER));
         field.setMaxLength(128); // some ids are longer than the default 32
@@ -58,6 +65,7 @@ final class SearchScreen extends TabScreen {
             query = text;
             scroll = 0;
             picker.filter(text);
+            dropIcons();
         });
         addDrawableChild(field);
         setInitialFocus(field);
@@ -89,7 +97,19 @@ final class SearchScreen extends TabScreen {
     }
 
     private void scrollTo(int row) {
-        scroll = MathHelper.clamp(row, 0, Math.max(0, totalRows() - rows));
+        int clamped = MathHelper.clamp(row, 0, Math.max(0, totalRows() - rows));
+        if (clamped != scroll) dropIcons();
+        scroll = clamped;
+    }
+
+    private void dropIcons() {
+        icons.close();
+        built = false;
+    }
+
+    @Override
+    public void removed() {
+        dropIcons();
     }
 
     private boolean overGrid(double x, double y) {
@@ -146,11 +166,31 @@ final class SearchScreen extends TabScreen {
             int y = gridTop + (i / columns - scroll) * CELL;
             if (picker.chosen().contains(id)) context.fill(x, y, x + CELL, y + CELL, 0xFF2E7D32);
             if (id.equals(hovered)) context.fill(x + 1, y + 1, x + CELL - 1, y + CELL - 1, 0x80FFFFFF);
-            context.drawItem(stacks.get(id), x + 1, y + 1);
         }
+        drawIcons(context, end);
         drawPosition(context);
         drawStatus(context, hovered);
         super.render(context, mouseX, mouseY, delta);
+    }
+
+    private void drawIcons(DrawContext context, int end) {
+        // halfway through a reload the sprites move: nothing is built or drawn until it ends
+        if (client.getOverlay() != null) {
+            dropIcons();
+            return;
+        }
+        if (!built) {
+            List<GuiMesh.Icon> shown = new ArrayList<>();
+            for (int i = scroll * columns; i < end; i++) {
+                shown.add(new GuiMesh.Icon(stacks.get(picker.visible().get(i)),
+                        gridLeft + i % columns * CELL + 1, gridTop + (i / columns - scroll) * CELL + 1));
+            }
+            icons.addIcons(shown, 16);
+            built = true;
+        }
+        // the cell backgrounds go under the icons
+        context.draw();
+        icons.draw(new Matrix4f(RenderSystem.getModelViewMatrix()).mul(context.getMatrices().peek().getPositionMatrix()));
     }
 
     private void drawPosition(DrawContext context) {
