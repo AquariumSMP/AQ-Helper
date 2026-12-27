@@ -11,6 +11,9 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.item.BlockItem;
+import net.minecraft.item.Item;
+import net.minecraft.item.Items;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.registry.Registries;
 import net.minecraft.util.Identifier;
@@ -93,7 +96,6 @@ public final class ClientSearch {
         try {
             progress = STORE.load(key).orElse(null);
             server = key;
-            // before anything is sent: one unknown id makes the server reject the whole search
             if (progress != null) progress.retainIds(ClientSearch::isItem);
         } catch (RuntimeException e) {
             // the unreadable file is still in place: saving would overwrite it
@@ -109,7 +111,13 @@ public final class ClientSearch {
 
     private static boolean isItem(String id) {
         Identifier identifier = Identifier.tryParse(id);
-        return identifier != null && Registries.ITEM.containsId(identifier);
+        return identifier != null && Registries.ITEM.containsId(identifier)
+                && !isAir(Registries.ITEM.get(identifier));
+    }
+
+    /** Some mods, such as Visible Barriers, give the air blocks an item, and Litematica then lists them. */
+    public static boolean isAir(Item item) {
+        return item == Items.AIR || item instanceof BlockItem block && block.getBlock().getDefaultState().isAir();
     }
 
     static void zonesArrived() {

@@ -100,6 +100,22 @@ public class SearchManagerGameTest implements FabricGameTest {
         context.complete();
     }
 
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_search_unknown", tickLimit = 20000)
+    public void itemsOnlyTheClientHasDoNotSpoilTheSearch(TestContext context) {
+        Setup setup = new Setup(context);
+        int unknown = Registries.ITEM.size() + 1000;
+        setup.manager.request(setup.player, new SearchPacket(1,
+                List.of(unknown, Registries.ITEM.getRawId(Items.STONE), unknown + 1)));
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> {
+                    context.assertTrue(setup.sent() != null, "búsqueda rechazada");
+                    List<Long> hall = setup.sent().totals().stream().map(ResultPacket.Total::hallLoose).toList();
+                    context.assertTrue(hall.equals(List.of(0L, 5L, 0L)), "esperado 0, 5, 0: " + hall);
+                    setup.close();
+                })
+                .completeIfSuccessful();
+    }
+
     @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_search_resume", tickLimit = 20000)
     public void aChangeDuringThePauseShowsAfterResuming(TestContext context) {
         Setup setup = new Setup(context);

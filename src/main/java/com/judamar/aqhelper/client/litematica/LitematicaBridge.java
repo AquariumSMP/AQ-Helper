@@ -42,8 +42,7 @@ public final class LitematicaBridge {
         // filtered: what the screen shows, without the ignored entries
         for (MaterialListEntry entry : list.getMaterialsFiltered(false)) {
             ItemStack stack = entry.getStack();
-            // the server rejects a search that asks for air
-            if (stack.isEmpty()) continue;
+            if (stack.isEmpty() || ClientSearch.isAir(stack.getItem())) continue;
             entries.add(new SearchProgress.ListEntry(Registries.ITEM.getId(stack.getItem()).toString(),
                     entry.getCountTotal(), entry.getCountMissing()));
         }

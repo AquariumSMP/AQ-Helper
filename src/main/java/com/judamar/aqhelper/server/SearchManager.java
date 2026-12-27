@@ -14,6 +14,7 @@ import com.judamar.aqhelper.common.search.RequestGate;
 import com.judamar.aqhelper.common.search.ResultsBuilder;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -194,17 +195,22 @@ public final class SearchManager {
     private void begin(UUID id, Client client, SearchPacket packet) {
         ServerPlayerEntity player = players.apply(id);
         if (player == null) return;
-        Set<Item> items = new LinkedHashSet<>();
+        Set<Item> items = new HashSet<>();
+        List<String> ids = new ArrayList<>();
         for (int raw : packet.rawItemIds()) {
-            // unknown ids read as air too
+            // an item only the client has reads as air, which no container holds: its totals stay at 0
             Item item = Registries.ITEM.get(raw);
-            if (item == Items.AIR || !items.add(item)) {
-                AqHelperMod.LOGGER.warn("AQ-Helper: rejected search with a bad or repeated item id {}", raw);
+            if (item != Items.AIR && !items.add(item)) {
+                AqHelperMod.LOGGER.warn("AQ-Helper: rejected search with a repeated item id {}", raw);
                 return;
             }
+            ids.add(Registries.ITEM.getId(item).toString());
         }
-        client.search = new Search(packet.searchId(),
-                items.stream().map(item -> Registries.ITEM.getId(item).toString()).toList());
+        if (items.isEmpty()) {
+            AqHelperMod.LOGGER.warn("AQ-Helper: rejected search without a known item");
+            return;
+        }
+        client.search = new Search(packet.searchId(), ids);
         searching.add(id);
         paused = false;
         // on a paused reader this resumes it, with its index
