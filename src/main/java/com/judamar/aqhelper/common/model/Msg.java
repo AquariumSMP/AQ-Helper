@@ -31,6 +31,13 @@ public final class Msg {
     public static final String NEEDS_LITEMATICA = "aqhelper.gui.needs_litematica";
     public static final String ZONE_ROW = "aqhelper.gui.zone_row";
 
+    public static final String TAB_ZONES = "aqhelper.tab.zones";
+    public static final String TAB_OPTIONS = "aqhelper.tab.options";
+    public static final String OPTION_LIST = "aqhelper.option.list";
+    public static final String LIST_IN_LITEMATICA = "aqhelper.option.list.litematica";
+    public static final String LIST_IN_PANEL = "aqhelper.option.list.panel";
+    public static final String OPTION_POSITION = "aqhelper.option.position";
+
     public static final String SEARCH_BUTTON = "aqhelper.gui.search";
     public static final String SEARCH_BUTTON_SHORT = "aqhelper.gui.search_short";
     public static final String NO_ZONES = "aqhelper.msg.no_zones";

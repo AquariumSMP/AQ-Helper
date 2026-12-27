@@ -11,22 +11,25 @@ import com.judamar.aqhelper.common.net.Protocol;
 import com.judamar.aqhelper.common.net.ZonePackets;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.ConfirmScreen;
-import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.AlwaysSelectedEntryListWidget;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.screen.ScreenTexts;
 import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 
 /** Saves the Litematica selection as a hall or a bulk, and lists or deletes the zones. */
-public final class ZonesScreen extends Screen {
-    private static final int LIST_TOP = 75;
+final class ZonesScreen extends TabScreen {
+    private static final int LIST_TOP = 84;
 
     private TextFieldWidget nameField;
     private ZoneList list;
@@ -38,21 +41,18 @@ public final class ZonesScreen extends Screen {
     private Text selectionLine = Text.empty();
     private ZoneSet shown;
     private String saving;
-    private int left;
-    private int panel;
 
-    public ZonesScreen() {
-        super(Text.translatable(Msg.ZONES_TITLE));
+    ZonesScreen(Map<Tab, TabScreen> tabs) {
+        super(Text.translatable(Msg.ZONES_TITLE), Tab.ZONES, tabs);
     }
 
     @Override
     protected void init() {
-        panel = Math.min(width - 12, 400);
-        left = (width - panel) / 2;
+        super.init();
         int half = (panel - 4) / 2;
         readSelection();
 
-        nameField = new TextFieldWidget(textRenderer, left + 1, 17, panel - 2, 18, Text.translatable(Msg.ZONE_NAME));
+        nameField = new TextFieldWidget(textRenderer, left + 1, TOP, panel - 2, 18, Text.translatable(Msg.ZONE_NAME));
         nameField.setPlaceholder(Text.translatable(Msg.ZONE_NAME));
         nameField.setMaxLength(ZonePackets.MAX_NAME);
         nameField.setText(name);
@@ -63,8 +63,8 @@ public final class ZonesScreen extends Screen {
         addDrawableChild(nameField);
         setInitialFocus(nameField);
 
-        saveHall = button(Msg.SAVE_HALL, left, 51, half, () -> save(ZoneType.HALL));
-        saveBulk = button(Msg.SAVE_BULK, left + half + 4, 51, half, () -> save(ZoneType.BULK));
+        saveHall = button(Msg.SAVE_HALL, left, 60, half, () -> save(ZoneType.HALL));
+        saveBulk = button(Msg.SAVE_BULK, left + half + 4, 60, half, () -> save(ZoneType.BULK));
 
         list = new ZoneList(client, panel, height, LIST_TOP, height - 34);
         list.setLeftPos(left);
@@ -160,20 +160,14 @@ public final class ZonesScreen extends Screen {
     }
 
     @Override
-    public boolean shouldPause() {
-        return false;
-    }
-
-    @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         renderBackground(context);
         // the list draws rows that are only partly inside it
         context.enableScissor(left, LIST_TOP, left + panel, height - 34);
         list.render(context, mouseX, mouseY, delta);
         context.disableScissor();
-        context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 4, 0xFFFFFF);
         context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(selectionLine.getString(), panel),
-                left, 39, 0xAAAAAA);
+                left, 48, 0xAAAAAA);
         super.render(context, mouseX, mouseY, delta);
     }
 
@@ -208,6 +202,7 @@ public final class ZonesScreen extends Screen {
         private final class Row extends AlwaysSelectedEntryListWidget.Entry<Row> {
             final Zone zone;
             private final Text details;
+            private final ItemStack chest = new ItemStack(Items.CHEST);
 
             Row(Zone zone) {
                 this.zone = zone;
@@ -218,10 +213,12 @@ public final class ZonesScreen extends Screen {
             @Override
             public void render(DrawContext context, int index, int y, int x, int entryWidth, int entryHeight,
                                int mouseX, int mouseY, boolean hovered, float tickDelta) {
-                context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(zone.name(), entryWidth - 6),
-                        x + 2, y, 0xFFFFFF);
-                context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(details.getString(), entryWidth - 6),
-                        x + 2, y + 9, 0x909090);
+                context.drawItem(chest, x + 2, y + 1);
+                Formatting color = zone.type() == ZoneType.HALL ? Formatting.GREEN : Formatting.YELLOW;
+                context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(zone.name(), entryWidth - 26),
+                        x + 22, y, color.getColorValue());
+                context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(details.getString(), entryWidth - 26),
+                        x + 22, y + 9, 0x909090);
             }
 
             @Override

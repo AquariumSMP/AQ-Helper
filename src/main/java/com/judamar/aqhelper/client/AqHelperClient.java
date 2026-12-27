@@ -3,7 +3,7 @@ package com.judamar.aqhelper.client;
 import com.judamar.aqhelper.AqHelperMod;
 import com.judamar.aqhelper.client.hud.MaterialHud;
 import com.judamar.aqhelper.client.render.BoxRenderer;
-import com.judamar.aqhelper.client.screen.ZonesScreen;
+import com.judamar.aqhelper.client.screen.TabScreen;
 import com.judamar.aqhelper.common.model.Msg;
 import com.judamar.aqhelper.common.model.Zone;
 import com.judamar.aqhelper.common.model.ZoneSet;
@@ -12,11 +12,13 @@ import com.judamar.aqhelper.common.net.Protocol;
 import com.judamar.aqhelper.common.net.ResultPacket;
 import com.judamar.aqhelper.common.net.ServerMode;
 import com.judamar.aqhelper.common.net.ZonePackets;
+import com.mojang.brigadier.Command;
 import java.util.List;
 import java.util.OptionalInt;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.C2SPlayChannelEvents;
@@ -24,6 +26,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
@@ -39,7 +42,13 @@ public class AqHelperClient implements ClientModInitializer {
             boolean pressed = false;
             while (toggle.wasPressed()) pressed = true;
             ClientState.HELLO.tick();
-            if (pressed && client.player != null) toggleRendering(client);
+            if (!pressed || client.player == null) return;
+            // shortcut: Shift se mira al final del tick; pasar a un mixin de teclado si alguien pierde pulsaciones
+            if (Screen.hasShiftDown()) {
+                TabScreen.open(client, TabScreen.Tab.ZONES);
+            } else {
+                toggleRendering(client);
+            }
         });
         BoxRenderer.register();
         WithdrawWatcher.register();
@@ -78,18 +87,13 @@ public class AqHelperClient implements ClientModInitializer {
             }
         });
 
+        Command<FabricClientCommandSource> openZones = context -> {
+            TabScreen.open(context.getSource().getClient(), TabScreen.Tab.ZONES);
+            return 1;
+        };
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> dispatcher.register(
-                ClientCommandManager.literal("aqhelper").then(ClientCommandManager.literal("zonas").executes(context -> {
-                    Text problem = ClientState.modeProblem();
-                    if (problem != null) {
-                        context.getSource().sendFeedback(problem);
-                        return 0;
-                    }
-                    // deferred: the chat screen closes itself after the command and would take this one with it
-                    var client = context.getSource().getClient();
-                    client.send(() -> client.setScreen(new ZonesScreen()));
-                    return 1;
-                }))));
+                ClientCommandManager.literal("aqhelper").executes(openZones)
+                        .then(ClientCommandManager.literal("zonas").executes(openZones))));
 
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
             // a server without the mod sends no zones to replace the previous ones
