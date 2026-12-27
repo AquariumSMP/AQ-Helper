@@ -53,7 +53,12 @@ loom {
         source sourceSets.gametest
         vmArg '-Dfabric-api.gametest'
         vmArg "-Dfabric-api.gametest.report-file=${layout.buildDirectory.get()}/gametest.xml"
-        runDir 'build/gametest'
+        if (project.hasProperty('bench')) {
+            vmArg "-Daqhelper.bench=${project.property('bench') ?: true}"
+            vmArg '-Xmx4G'
+        }
+        // -Pcompat: run-compat/mods holds the server mods to test against
+        runDir project.hasProperty('compat') ? 'run-compat' : 'build/gametest'
     } }
     mods {
         aqhelper { sourceSet sourceSets.main }
@@ -65,4 +70,4 @@ loom {
 loom { runs { server { runDir 'run-server' }; client { runDir 'run-client' } } }
 
 // a leftover world could make the disk tests pass on data from an earlier run
-tasks.matching { it.name == 'runGametest' }.configureEach { doFirst { delete layout.buildDirectory.dir('gametest/world') } }
+tasks.matching { it.name == 'runGametest' }.configureEach { doFirst { delete project.hasProperty('compat') ? file('run-compat/world') : layout.buildDirectory.dir('gametest/world') } }

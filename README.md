@@ -1,0 +1,209 @@
+<p align="center"><img src="docs/img/logo.png" width="160" alt="AQ-Helper"></p>
+
+# AQ-Helper
+
+Mod de Fabric para Minecraft 1.20.1, hecho para AquariumSMP. Toma una material list de Litematica y marca en el juego qué
+contenedor del storage tiene cada material, también dentro de shulkers. Si no alcanza en el hall pero hay en el bulk, lo
+dice y da la cantidad que pedir.
+
+Solo busca dentro de las zonas registradas. No mueve items ni envía el pedido de restock.
+
+![Cajas verdes y naranjas sobre los cofres del hall, con etiquetas de item y cantidad y la lista de materiales a la izquierda](docs/img/cajas.png)
+
+*Verde: hay items sueltos. Naranja: están dentro de un shulker.*
+
+## Requisitos
+
+| Dónde | Qué |
+|---|---|
+| Servidor y cliente | Minecraft 1.20.1, Java 17, Fabric Loader 0.14.21 o más nuevo, Fabric API |
+| Además en el cliente | Litematica y malilib (probado con 0.15.4 y 0.16.3) |
+
+## Instalación
+
+1. Copia el mismo `aqhelper-<versión>.jar` a `mods/` del **servidor** y de cada **cliente** que quiera usarlo.
+2. En un jugador o en LAN basta con el cliente, porque el servidor va dentro del juego.
+
+Quien no tenga el mod puede entrar igual al servidor: el mod no añade bloques ni items y solo envía datos a quien los
+pide. Esto sale del código; no se probó con un cliente sin el mod.
+
+Si el cliente tiene el mod y el servidor no, o usan versiones distintas del protocolo, el mod lo dice al intentar usarlo.
+
+## Quién puede hacer qué
+
+| Acción | Quién |
+|---|---|
+| Crear y borrar zonas | op (nivel 2) |
+| Buscar | cualquier jugador con el mod |
+
+## Registrar zonas
+
+1. Marca el área con la selección de área de Litematica. Varias subregiones cuentan como una sola zona con varias cajas.
+2. Escribe `/aqhelper zonas`.
+3. Pon un nombre (1 a 32 caracteres) y pulsa **Guardar como hall** o **Guardar como bulk**.
+
+Para borrar una zona, selecciónala en la lista y pulsa **Borrar**. Puede haber varios halls y varios bulks, en cualquier
+dimensión. Una zona admite hasta 256 cajas y 1024 chunks.
+
+![Pantalla de zonas con una zona hall y una zona bulk guardadas](docs/img/zonas.png)
+
+## Buscar
+
+1. Abre la material list de Litematica.
+2. Pulsa **Buscar en storage** (**Storage** si la ventana es pequeña).
+
+![Material list de Litematica con el botón Buscar en storage abajo a la izquierda](docs/img/boton.png)
+
+La pantalla se cierra y aparecen las cajas en el mundo y la lista en pantalla. Se busca lo que muestra la material list:
+los materiales ignorados no entran.
+
+- Cada contenedor con algo de la lista lleva una caja visible a través de las paredes. Un cofre doble es una sola caja.
+- Las etiquetas salen a 8 bloques o menos, 12 como máximo.
+- Con un contenedor del hall o del bulk abierto, se resaltan los slots que sirven.
+- Cuentan cofres, cofres trampa, barriles y shulkers colocados.
+- La tecla **N** oculta y muestra todo. Se cambia en Opciones, Controles. Con todo oculto el servidor deja de trabajar
+  para ese jugador.
+
+![Cofre grande abierto con los slots útiles resaltados en verde y los shulkers útiles en naranja](docs/img/slots.png)
+
+## Cantidades
+
+`necesario = (multiplicador - 1) * total + faltante - lo que lleva el jugador`
+
+- Multiplicador, total y faltante son los de la material list. Lo que lleva el jugador incluye el contenido de sus
+  shulkers.
+- Se calcula al pulsar el botón. Lo que sacas después de un contenedor de una zona queda descontado aunque luego lo
+  coloques en la obra. Si lo devuelves a un contenedor de una zona, vuelve a sumar.
+- Volver a pulsar **Buscar en storage** empieza la cuenta de cero.
+- El avance sobrevive a cambiar de dimensión y a reconectar.
+
+## Qué dice la lista
+
+![Lista de materiales con una fila en amarillo que pide restock de troncos de abeto](docs/img/restock.png)
+
+Cada fila es: material, cantidad que te falta y estado. La cabecera es `AQ-Helper · <nombre de la lista>`. Con más de un
+hall, `hall` va seguido de los nombres de los halls que lo tienen.
+
+| Texto | Significado |
+|---|---|
+| `hall: 3 cofres` | El hall alcanza; hay de ese material en 3 contenedores. |
+| `hall: dentro de shulker` | El hall alcanza, pero todo está dentro de shulkers. |
+| `hall 320, bulk 1728   PEDIR RESTOCK: 64` | No alcanza en el hall y hay en el bulk. El último número es lo que hay que pedir. En amarillo. |
+| `hall 100, faltan 28` | No alcanza en el hall y el bulk no tiene nada. |
+| `no hay en hall ni bulk` | No hay nada de ese material en las zonas. |
+| `leyendo · hall 64` | Todavía no alcanza con lo leído; falta terminar de leer. |
+| `sin leer` | No alcanza con lo leído y quedan chunks que no se pudieron leer. |
+| `leyendo 40 %` | Avance de la primera lectura. |
+| `3 chunks sin leer: hay que entrar una vez en la zona` | Chunks guardados antes de 1.18 o que no se pudieron leer. |
+| `Solo se muestran los 2000 contenedores más cercanos` | Hay más contenedores de los que se marcan. |
+| `y 4 más` | La lista muestra 15 materiales. |
+| `Todo recogido` | No queda nada pendiente. |
+
+Una búsqueda admite 512 materiales; si la lista tiene más, se buscan los 512 que más faltan.
+
+## Límites conocidos
+
+- El descuento compara tu inventario al abrir y al cerrar el contenedor. Con el contenedor abierto, recoger del suelo un
+  item de la lista lo descuenta, y tirar uno que ya llevabas lo vuelve a sumar.
+- Lo que tiras directamente del cofre al suelo no se descuenta.
+- Morir en ese momento, o cerrar con el inventario lleno y un stack en el cursor, puede contar como sacado.
+- Lo que sacas de un shulker que tú colocaste no se vuelve a descontar, pero después de reconectar ese shulker cuenta
+  como storage.
+- Los servidores detrás de la misma dirección de proxy comparten el avance guardado.
+- Los chunks guardados antes de 1.18 no se pueden leer hasta que alguien entre en ellos.
+- Las hoppers no se cuentan.
+- Con C2ME, si el mod lee del disco un chunk en las primeras decenas de milisegundos después de descargarse, puede leer
+  datos anteriores o ninguno, y así quedan hasta que el chunk se vuelva a cargar. En la prueba, el guardado tardó entre
+  20 y 50 ms en aparecer.
+
+## Dónde se guardan los archivos
+
+| Dónde | Archivo |
+|---|---|
+| Servidor | `<mundo>/aq-helper/zones.json`: las zonas |
+| Cliente | `config/aqhelper/progress`: lista y avance de cada servidor |
+
+El índice del storage solo está en memoria y se rehace con la siguiente búsqueda.
+
+## Mediciones
+
+### Servidor
+
+2000 cofres dobles (4000 mitades con 27 shulkers de 27 stacks, cada shulker de un solo item), 512 materiales buscados,
+chunks cargados, ticks a 50 ms. Servidor de pruebas en un equipo de 4 hilos con otro juego abierto. Tres ejecuciones:
+
+| | 1 | 2 | 3 |
+|---|---|---|---|
+| Primera lectura (máximo aceptado: 1200 ticks) | 1018 ticks (51 s) | 1007 ticks (50 s) | 1076 ticks (54 s) |
+| Media por tick mientras lee | 0,54 ms | 0,54 ms | 0,54 ms |
+| Percentil 99 mientras lee (tope: 1 ms) | 0,83 ms | 0,82 ms | 0,91 ms |
+| Tick máximo | 9,9 ms | 12,4 ms | 8,1 ms |
+| Ticks de más de 1 ms | 7 de 1125 | 8 de 1125 | 10 de 1203 |
+| Primer tick | 5,0 ms | 6,4 ms | 5,2 ms |
+| Cambio visto en, como mucho | 17 ticks | 17 ticks | 13 ticks |
+
+**El tope de 1 ms se cumple en el percentil 99, no en todos los ticks.** Los más lentos son los primeros de la primera
+búsqueda después de arrancar, probablemente porque la JVM todavía no ha compilado ese código. En la mayoría de los demás que pasan de 1 ms,
+el hilo del servidor usó mucho menos tiempo de CPU que el transcurrido (otros procesos o el recolector de basura).
+
+Con un item distinto en cada stack (`-Pbench=mixed`), que es el caso más caro de contar y no el de un storage ordenado,
+**la primera lectura no cumple el máximo**: 1750 ticks (88 s), percentil 99 de 1,43 ms mientras lee (0,84 ms de
+CPU) y un cambio visto en 34 ticks.
+
+### Cliente
+
+GTX 1050 con otro juego abierto, 500 cajas, 12 etiquetas y una lista de 16 materiales: 0,18 ms más por frame de media con
+el render encendido; 0,02 a 0,04 ms sin etiquetas.
+
+## Probado y sin probar
+
+Probado: tests unitarios y de juego, y el cliente real en un jugador con Litematica y malilib.
+
+Tests de juego del servidor con otros mods:
+
+| Mods | Resultado |
+|---|---|
+| Lithium 0.11.4 | pasan los 20 |
+| C2ME 0.2.0+alpha.11.18, solo o con Lithium | pasan 18, fallan 2 |
+
+Los dos fallos con C2ME:
+
+- `chunkWaitingToUnloadIsReadFromMemory` no llega a montar su caso, porque con C2ME el chunk se descarga en el acto.
+- `unloadedChunkIsReadWithoutLoadingIt` falla porque C2ME guarda los chunks con retraso. Ver el límite de abajo.
+
+**Sin probar:**
+
+- Un servidor dedicado a través de una red real.
+- Un jugador sin op en un servidor.
+- Sodium, Iris y shaders en un cliente en marcha.
+
+## Compilar y probar
+
+```
+./gradlew build          # compila, pasa los tests unitarios y escribe build/libs/aqhelper-<versión>.jar
+./gradlew test
+./gradlew runGametest    # tests de juego en un servidor de pruebas
+./gradlew runServer      # servidor de desarrollo en run-server/ (eula=true en run-server/eula.txt la primera vez)
+./gradlew runClient      # cliente de desarrollo en run-client/
+```
+
+Hace falta un JDK 17 para ejecutar Gradle. Con `-Daqhelper.profile=true` como argumento de la JVM, el mod escribe en el
+log la media y el máximo de su tiempo por tick y por frame, cada 200 muestras.
+
+### Repetir la medición del servidor
+
+```
+./gradlew runGametest -Pbench          # la tabla de arriba; tarda un par de minutos y usa hasta 4 GB
+./gradlew runGametest -Pbench=mixed    # un item distinto en cada stack
+```
+
+El resultado sale en las líneas `AQ-Helper bench:` del log. Los tiempos dependen del equipo y de lo que esté ejecutando.
+
+### Con otros mods de servidor
+
+Copia sus jars a `run-compat/mods/` y ejecuta `./gradlew runGametest -Pcompat`.
+
+## Versiones y licencia
+
+Cada push y pull request ejecuta `./gradlew build` en GitHub Actions. Un push a `main` o a una rama `mc-*` publica además
+una release con el jar si `mod_version` de `gradle.properties` todavía no tiene una. Licencia MIT, ver `LICENSE`.

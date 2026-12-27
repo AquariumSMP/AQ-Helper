@@ -1,6 +1,7 @@
 package com.judamar.aqhelper.server;
 
 import com.judamar.aqhelper.AqHelperMod;
+import com.judamar.aqhelper.common.PerfLog;
 import com.judamar.aqhelper.common.count.ContainerRecord;
 import com.judamar.aqhelper.common.index.Progress;
 import com.judamar.aqhelper.common.index.TickBudget;
@@ -37,7 +38,8 @@ import org.jetbrains.annotations.Nullable;
 
 /** The active searches of all players over one shared reader. Everything runs on the server thread. */
 public final class SearchManager {
-    public static final long BUDGET_NANOS = 900_000;
+    // under half of the 1 ms limit: the last step overshoots it, and so does whatever interrupts the thread
+    public static final long BUDGET_NANOS = 450_000;
     public static final long REQUEST_GAP_MILLIS = 1000;
     public static final int SEND_INTERVAL = 20;
     /** How long the reader keeps its index after the last search ends. */
@@ -87,6 +89,8 @@ public final class SearchManager {
     /** Players with a search, the longest without a build first. */
     private final LinkedHashSet<UUID> searching = new LinkedHashSet<>();
     private int ticks;
+    private final PerfLog perf = new PerfLog("search tick");
+    private long lastTickNanos;
     /** No searches: the reader is not ticked, but it stays active so that it keeps noting changes. */
     private boolean paused;
     private int pausedTicks;
@@ -155,6 +159,14 @@ public final class SearchManager {
         } else if (paused && ++pausedTicks >= PAUSE_TICKS) {
             dropReader();
         }
+        // all of it, what the last step took beyond the budget included
+        lastTickNanos = budget.spentNanos();
+        if (PerfLog.ENABLED) perf.add(lastTickNanos);
+    }
+
+    /** What the last tick that did anything took on the server thread. */
+    public long lastTickNanos() {
+        return lastTickNanos;
     }
 
     public Optional<ResultPacket> lastSent(UUID id) {
