@@ -64,7 +64,7 @@ Código propio que sirve de referencia:
 
 1. El op marca el área con la selección normal de Litematica. Una selección con varias subregiones cuenta como una sola zona con varias cajas.
 2. Abre la pantalla de zonas de AQ-Helper, escribe un nombre y pulsa "Guardar como hall" o "Guardar como bulk".
-3. Puede haber varios halls y varios bulks. Cada zona se puede borrar desde la misma pantalla.
+3. Puede haber varios halls y varios bulks. Cada zona se puede borrar desde la misma pantalla, con confirmación.
 
 **[propuesta]** Usar la selección de Litematica evita crear otra herramienta de selección. **[propuesta]** Solo ops (nivel 2) crean y borran zonas; cualquier jugador con el mod puede buscar. El usuario confirmó que tiene op en AquariumSMP.
 

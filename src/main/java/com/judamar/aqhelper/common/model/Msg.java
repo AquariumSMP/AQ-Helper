@@ -26,6 +26,8 @@ public final class Msg {
     public static final String SAVE_HALL = "aqhelper.gui.save_hall";
     public static final String SAVE_BULK = "aqhelper.gui.save_bulk";
     public static final String DELETE = "aqhelper.gui.delete";
+    public static final String DELETE_TITLE = "aqhelper.gui.delete_title";
+    public static final String DELETE_INFO = "aqhelper.gui.delete_info";
     public static final String NEEDS_LITEMATICA = "aqhelper.gui.needs_litematica";
     public static final String ZONE_ROW = "aqhelper.gui.zone_row";
 

@@ -44,8 +44,8 @@ En un jugador o en LAN sin trucos activados el anfitrión no es op y no puede cr
 2. Escribe `/aqhelper zonas`.
 3. Pon un nombre (1 a 32 caracteres) y pulsa **Guardar como hall** o **Guardar como bulk**.
 
-Para borrar una zona, selecciónala en la lista y pulsa **Borrar**. Puede haber varios halls y varios bulks, en cualquier
-dimensión. Una zona admite hasta 256 cajas y 1024 chunks.
+Para borrar una zona, selecciónala en la lista, pulsa **Borrar** y confirma. Puede haber varios halls y varios bulks,
+en cualquier dimensión. Una zona admite hasta 256 cajas y 1024 chunks.
 
 ![Pantalla de zonas con una zona hall y una zona bulk guardadas](docs/img/zonas.png)
 

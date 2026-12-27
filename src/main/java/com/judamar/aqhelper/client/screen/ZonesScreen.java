@@ -15,11 +15,13 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.screen.ConfirmScreen;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.AlwaysSelectedEntryListWidget;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.network.PacketByteBuf;
+import net.minecraft.screen.ScreenTexts;
 import net.minecraft.text.Text;
 
 /** Saves the Litematica selection as a hall or a bulk, and lists or deletes the zones. */
@@ -69,7 +71,7 @@ public final class ZonesScreen extends Screen {
         list.setRenderBackground(false);
         list.setRenderHorizontalShadows(false);
         addSelectableChild(list);
-        delete = button(Msg.DELETE, left + (panel - half) / 2, height - 28, half, this::deleteSelected);
+        delete = button(Msg.DELETE, left + (panel - half) / 2, height - 28, half, this::confirmDelete);
 
         shown = null;
         tick();
@@ -126,11 +128,20 @@ public final class ZonesScreen extends Screen {
         ClientPlayNetworking.send(Protocol.ZONE_CREATE, buf);
     }
 
-    private void deleteSelected() {
+    private void confirmDelete() {
         ZoneList.Row row = list.getSelectedOrNull();
         if (row == null) return;
+        String zone = row.zone.name();
+        client.setScreen(new ConfirmScreen(yes -> {
+            if (yes) delete(zone);
+            client.setScreen(this);
+        }, Text.translatable(Msg.DELETE_TITLE, zone), Text.translatable(Msg.DELETE_INFO),
+                Text.translatable(Msg.DELETE), ScreenTexts.CANCEL));
+    }
+
+    private static void delete(String zone) {
         PacketByteBuf buf = PacketByteBufs.create();
-        buf.writeString(row.zone.name(), ZonePackets.MAX_NAME);
+        buf.writeString(zone, ZonePackets.MAX_NAME);
         ClientPlayNetworking.send(Protocol.ZONE_DELETE, buf);
     }
 

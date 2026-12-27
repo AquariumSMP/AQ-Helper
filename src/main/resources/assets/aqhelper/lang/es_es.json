@@ -19,6 +19,8 @@
   "aqhelper.gui.save_hall": "Guardar como hall",
   "aqhelper.gui.save_bulk": "Guardar como bulk",
   "aqhelper.gui.delete": "Borrar",
+  "aqhelper.gui.delete_title": "¿Borrar la zona \"%s\"?",
+  "aqhelper.gui.delete_info": "Se deja de buscar en ella para todos. Los cofres y su contenido no se tocan.",
   "aqhelper.gui.needs_litematica": "Hace falta Litematica para marcar una zona.",
   "aqhelper.gui.zone_row": "%s · %s · cajas: %s",
   "aqhelper.gui.search": "Buscar en storage",
