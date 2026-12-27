@@ -2,6 +2,7 @@ package com.judamar.aqhelper.client;
 
 import com.judamar.aqhelper.common.model.Msg;
 import com.judamar.aqhelper.common.model.ZoneSet;
+import com.judamar.aqhelper.common.net.Hello;
 import com.judamar.aqhelper.common.net.ServerMode;
 import net.minecraft.text.Text;
 
@@ -9,21 +10,17 @@ import net.minecraft.text.Text;
 public final class ClientState {
     private ClientState() {}
 
+    static final Hello HELLO = new Hello();
     // volatile: Fabric can fire DISCONNECT from the network thread
-    private static volatile ServerMode mode = ServerMode.PENDING;
     private static volatile ZoneSet zones = ZoneSet.EMPTY;
 
     public static ServerMode mode() {
-        return mode;
-    }
-
-    public static void setMode(ServerMode next) {
-        mode = next;
+        return HELLO.mode();
     }
 
     /** Why the server cannot be used, or null when it can. */
     public static Text modeProblem() {
-        return switch (mode) {
+        return switch (mode()) {
             case SYNCED -> null;
             case NO_SERVER_MOD -> Text.translatable(Msg.NO_SERVER_MOD);
             case INCOMPATIBLE -> Text.translatable(Msg.INCOMPATIBLE);

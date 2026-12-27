@@ -5,18 +5,21 @@ import com.judamar.aqhelper.client.hud.MaterialHud;
 import com.judamar.aqhelper.client.render.BoxRenderer;
 import com.judamar.aqhelper.client.screen.ZonesScreen;
 import com.judamar.aqhelper.common.model.Msg;
+import com.judamar.aqhelper.common.model.Zone;
 import com.judamar.aqhelper.common.model.ZoneSet;
 import com.judamar.aqhelper.common.net.Handshake;
 import com.judamar.aqhelper.common.net.Protocol;
 import com.judamar.aqhelper.common.net.ResultPacket;
 import com.judamar.aqhelper.common.net.ServerMode;
 import com.judamar.aqhelper.common.net.ZonePackets;
+import java.util.List;
 import java.util.OptionalInt;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.networking.v1.C2SPlayChannelEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
@@ -35,6 +38,7 @@ public class AqHelperClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             boolean pressed = false;
             while (toggle.wasPressed()) pressed = true;
+            ClientState.HELLO.tick();
             if (pressed && client.player != null) toggleRendering(client);
         });
         BoxRenderer.register();
@@ -44,8 +48,7 @@ public class AqHelperClient implements ClientModInitializer {
             try {
                 ServerMode mode = Handshake.decide(Protocol.VERSION, OptionalInt.of(buf.readVarInt()));
                 client.execute(() -> {
-                    ClientState.setMode(mode);
-                    if (mode == ServerMode.SYNCED) ClientSearch.connected(client);
+                    if (ClientState.HELLO.answered(mode)) ClientSearch.connected(client);
                 });
             } catch (RuntimeException e) {
                 AqHelperMod.LOGGER.warn("AQ-Helper: ignored unreadable handshake packet: {}", e.toString());
@@ -54,9 +57,11 @@ public class AqHelperClient implements ClientModInitializer {
 
         ClientPlayNetworking.registerGlobalReceiver(Protocol.ZONES, (client, handler, buf, sender) -> {
             try {
-                ZoneSet zones = new ZoneSet(ZonePackets.readZones(buf));
+                List<Zone> zones = ZonePackets.readZones(buf);
                 client.execute(() -> {
-                    ClientState.setZones(zones);
+                    // another version may mean something else by it
+                    if (ClientState.mode() != ServerMode.SYNCED) return;
+                    ClientState.setZones(new ZoneSet(zones));
                     ClientSearch.zonesArrived();
                 });
             } catch (RuntimeException e) {
@@ -87,18 +92,21 @@ public class AqHelperClient implements ClientModInitializer {
                 }))));
 
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
-            ClientState.setMode(ServerMode.PENDING);
             // a server without the mod sends no zones to replace the previous ones
             ClientState.setZones(ZoneSet.EMPTY);
             ClientSearch.reset();
-            if (ClientPlayNetworking.canSend(Protocol.HANDSHAKE)) {
+            if (ClientState.HELLO.joined(ClientPlayNetworking.canSend(Protocol.HANDSHAKE))) {
                 ClientPlayNetworking.send(Protocol.HANDSHAKE, PacketByteBufs.create());
-            } else {
-                ClientState.setMode(ServerMode.NO_SERVER_MOD);
+            }
+        });
+        // behind a proxy the server's channels only arrive after JOIN
+        C2SPlayChannelEvents.REGISTER.register((handler, sender, client, channels) -> {
+            if (ClientState.HELLO.registered(channels.contains(Protocol.HANDSHAKE))) {
+                sender.sendPacket(Protocol.HANDSHAKE, PacketByteBufs.create());
             }
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
-            ClientState.setMode(ServerMode.PENDING);
+            ClientState.HELLO.disconnected();
             // queued behind any zones packet still waiting for the client thread
             client.execute(() -> {
                 ClientState.setZones(ZoneSet.EMPTY);
