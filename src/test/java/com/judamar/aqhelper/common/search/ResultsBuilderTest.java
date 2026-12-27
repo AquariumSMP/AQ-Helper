@@ -11,6 +11,7 @@ import com.judamar.aqhelper.common.model.Zone;
 import com.judamar.aqhelper.common.model.ZoneSet;
 import com.judamar.aqhelper.common.model.ZoneType;
 import com.judamar.aqhelper.common.net.ResultPacket;
+import com.judamar.aqhelper.common.net.ResultPacket.HallAmount;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -40,7 +41,12 @@ class ResultsBuilderTest {
     @Test void hallsAddUpAcrossDimensions() {
         ResultPacket result = build(List.of(record(OW, 1, 1, 100, 0), record(NETHER, 1, 1, 50, 0)), 0);
         assertEquals(List.of("Norte", "Sur"), result.hallNames());
-        assertEquals(new ResultPacket.Total(150, 0, 0, 2, List.of(0, 1)), result.totals().get(0));
+        assertEquals(new ResultPacket.Total(150, 0, 0, 2, List.of(new HallAmount(0, 100), new HallAmount(1, 50))), result.totals().get(0));
+    }
+
+    @Test void looseAndNestedAddUpPerHall() {
+        ResultPacket result = build(List.of(record(NETHER, 1, 1, 5, 7), record(OW, 1, 1, 1, 2), record(OW, 3, 1, 0, 4)), 0);
+        assertEquals(List.of(new HallAmount(0, 7), new HallAmount(1, 12)), result.totals().get(0).halls());
     }
 
     @Test void bulkIsCountedApart() {

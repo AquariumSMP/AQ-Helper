@@ -8,6 +8,7 @@ import com.judamar.aqhelper.common.net.ResultPacket;
 import com.judamar.aqhelper.common.search.SearchProgress.ListEntry;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 class HudRowsTest {
@@ -25,7 +26,8 @@ class HudRowsTest {
     }
 
     private static ResultPacket.Total hall(long loose, long nested, Integer... halls) {
-        return new ResultPacket.Total(loose, nested, 0, 2, List.of(halls));
+        return new ResultPacket.Total(loose, nested, 0, 2,
+                Stream.of(halls).map(i -> new ResultPacket.HallAmount(i, loose + nested)).toList());
     }
 
     @Test
@@ -75,7 +77,7 @@ class HudRowsTest {
     }
 
     private static HudRows.Row only(long hallLoose, long bulk, Progress hallRead, Progress bulkRead) {
-        var totals = List.of(new ResultPacket.Total(hallLoose, 0, bulk, 1, List.of(0)));
+        var totals = List.of(new ResultPacket.Total(hallLoose, 0, bulk, 1, List.of(new ResultPacket.HallAmount(0, hallLoose))));
         var result = new ResultPacket(1, "minecraft:overworld", false, hallRead, bulkRead, List.of("Norte"), totals,
                 List.of());
         return HudRows.build(list(1200, 0), result).get(0);

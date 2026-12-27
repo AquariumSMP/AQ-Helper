@@ -8,6 +8,7 @@ import com.judamar.aqhelper.common.model.ZoneSet;
 import com.judamar.aqhelper.common.model.ZoneType;
 import com.judamar.aqhelper.common.net.Protocol;
 import com.judamar.aqhelper.common.net.ResultPacket;
+import com.judamar.aqhelper.common.net.ResultPacket.HallAmount;
 import com.judamar.aqhelper.common.net.SearchPacket;
 import com.judamar.aqhelper.server.SearchManager;
 import com.judamar.aqhelper.server.StorageReader;
@@ -177,6 +178,26 @@ public class SearchManagerGameTest implements FabricGameTest {
                 .completeIfSuccessful();
     }
 
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_search_halls", tickLimit = 20000)
+    public void everyHallReportsItsAmount(TestContext context) {
+        Setup setup = new Setup(context);
+        BlockPos barrel = new BlockPos(5, 2, 5);
+        context.getWorld().setBlockState(context.getAbsolutePos(barrel), Blocks.BARREL.getDefaultState());
+        ((LootableContainerBlockEntity) context.getWorld().getBlockEntity(context.getAbsolutePos(barrel)))
+                .setStack(0, new ItemStack(Items.STONE, 7));
+        setup.zones = new ZoneSet(List.of(setup.hall("Norte", CHEST), setup.hall("Sur", barrel)));
+        setup.search(Items.STONE);
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> {
+                    context.assertTrue(setup.sent() != null && setup.sent().hallNames().equals(List.of("Norte", "Sur"))
+                            && setup.sent().totals().get(0).halls()
+                                    .equals(List.of(new HallAmount(0, 5), new HallAmount(1, 7))),
+                            "cantidades por hall: " + setup.sent());
+                    setup.close();
+                })
+                .completeIfSuccessful();
+    }
+
     /** A chest with 5 stone in a hall, and a manager with its own reader, ticked every game tick. */
     private static final class Setup {
         final TestContext context;
@@ -199,6 +220,12 @@ public class SearchManagerGameTest implements FabricGameTest {
             reader = new StorageReader(context.getWorld().getServer());
             manager = new SearchManager(context.getWorld().getServer(), reader, () -> zones, id -> player, () -> now);
             context.runAtEveryTick(manager::tick);
+        }
+
+        Zone hall(String name, BlockPos relative) {
+            BlockPos at = context.getAbsolutePos(relative);
+            return new Zone(name, ZoneType.HALL, context.getWorld().getRegistryKey().getValue().toString(),
+                    List.of(Box.of(at.getX(), at.getY(), at.getZ(), at.getX(), at.getY(), at.getZ())));
         }
 
         LootableContainerBlockEntity chest() {

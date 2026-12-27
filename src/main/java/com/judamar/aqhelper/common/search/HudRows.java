@@ -32,7 +32,7 @@ public final class HudRows {
 
     private static Row row(String id, long remaining, ResultPacket result, ResultPacket.Total total) {
         long hall = total.hallLoose() + total.hallNested();
-        String label = label(result.hallNames(), total.hallIndexes());
+        String label = label(result.hallNames(), total.halls());
         MaterialStatus status = MaterialStatus.of(remaining, hall, total.bulk(), result.hall(), result.bulk());
         return switch (status.kind()) {
             case ENOUGH -> total.hallLoose() == 0 ? new Row(id, remaining, Msg.HUD_HALL_SHULKER, List.of(label))
@@ -47,10 +47,8 @@ public final class HudRows {
         };
     }
 
-    private static String label(List<String> hallNames, List<Integer> indexes) {
-        if (hallNames.size() < 2 || indexes.isEmpty()) return "hall";
-        // the indexes come from the network
-        return "hall " + String.join(", ", indexes.stream()
-                .filter(i -> i >= 0 && i < hallNames.size()).map(hallNames::get).toList());
+    private static String label(List<String> hallNames, List<ResultPacket.HallAmount> halls) {
+        if (hallNames.size() < 2 || halls.isEmpty()) return "hall";
+        return "hall " + String.join(", ", halls.stream().map(h -> hallNames.get(h.index())).toList());
     }
 }

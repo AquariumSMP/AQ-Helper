@@ -13,7 +13,11 @@ import net.minecraft.network.PacketByteBuf;
 public record ResultPacket(int searchId, String dimension, boolean trimmed, Progress hall, Progress bulk,
         List<String> hallNames, List<Total> totals, List<Container> containers) {
 
-    public record Total(long hallLoose, long hallNested, long bulk, int hallContainers, List<Integer> hallIndexes) {}
+    /** index into hallNames. */
+    public record HallAmount(int index, long amount) {}
+
+    /** halls has only those that hold something, in the order of hallNames. */
+    public record Total(long hallLoose, long hallNested, long bulk, int hallContainers, List<HallAmount> halls) {}
 
     public record Container(long anchor, byte span, List<Entry> items) {}
 
@@ -33,8 +37,11 @@ public record ResultPacket(int searchId, String dimension, boolean trimmed, Prog
             buf.writeVarLong(total.hallNested());
             buf.writeVarLong(total.bulk());
             buf.writeVarInt(total.hallContainers());
-            buf.writeVarInt(total.hallIndexes().size());
-            total.hallIndexes().forEach(buf::writeVarInt);
+            buf.writeVarInt(total.halls().size());
+            for (HallAmount hall : total.halls()) {
+                buf.writeVarInt(hall.index());
+                buf.writeVarLong(hall.amount());
+            }
         }
         buf.writeVarInt(containers.size());
         for (Container container : containers) {
@@ -50,13 +57,23 @@ public record ResultPacket(int searchId, String dimension, boolean trimmed, Prog
     }
 
     public static ResultPacket read(PacketByteBuf buf) {
-        return new ResultPacket(buf.readVarInt(), buf.readString(), buf.readBoolean(), readProgress(buf),
-                readProgress(buf),
-                readList(buf, () -> buf.readString()),
-                readList(buf, () -> new Total(buf.readVarLong(), buf.readVarLong(), buf.readVarLong(),
-                        buf.readVarInt(), readList(buf, buf::readVarInt))),
+        int searchId = buf.readVarInt();
+        String dimension = buf.readString();
+        boolean trimmed = buf.readBoolean();
+        Progress hall = readProgress(buf);
+        Progress bulk = readProgress(buf);
+        List<String> hallNames = readList(buf, () -> buf.readString());
+        List<Total> totals = readList(buf, () -> new Total(buf.readVarLong(), buf.readVarLong(), buf.readVarLong(),
+                buf.readVarInt(), readList(buf, () -> readHallAmount(buf, hallNames.size()))));
+        return new ResultPacket(searchId, dimension, trimmed, hall, bulk, hallNames, totals,
                 readList(buf, () -> new Container(buf.readLong(), buf.readByte(),
                         readList(buf, () -> new Entry(buf.readVarInt(), buf.readVarInt(), buf.readVarInt())))));
+    }
+
+    private static HallAmount readHallAmount(PacketByteBuf buf, int halls) {
+        int index = buf.readVarInt();
+        if (index < 0 || index >= halls) throw new IllegalArgumentException("hall index " + index);
+        return new HallAmount(index, buf.readVarLong());
     }
 
     private static void writeProgress(PacketByteBuf buf, Progress progress) {

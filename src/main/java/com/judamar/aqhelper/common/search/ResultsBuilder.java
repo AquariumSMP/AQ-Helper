@@ -18,7 +18,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.TreeSet;
 import net.minecraft.util.math.BlockPos;
 
 /** Turns the index into the answer of one search. Pure, so it can run on any thread. */
@@ -33,7 +32,7 @@ public final class ResultsBuilder {
         long hallNested;
         long bulk;
         final Set<ContainerKey> hallContainers = new HashSet<>();
-        final Set<Integer> halls = new TreeSet<>();
+        final Map<Integer, Long> halls = new TreeMap<>();
     }
 
     private static final class Box {
@@ -76,7 +75,7 @@ public final class ResultsBuilder {
                     sum.hallLoose += count.loose();
                     sum.hallNested += count.nested();
                     sum.hallContainers.add(anchor);
-                    sum.halls.add(hallIndex);
+                    sum.halls.merge(hallIndex, count.total(), Long::sum);
                 } else {
                     sum.bulk += count.total();
                 }
@@ -98,7 +97,8 @@ public final class ResultsBuilder {
 
         return new ResultPacket(searchId, dimension, trimmed, hall, bulk, hallNames,
                 sums.stream().map(s -> new ResultPacket.Total(s.hallLoose, s.hallNested, s.bulk,
-                        s.hallContainers.size(), List.copyOf(s.halls))).toList(),
+                        s.hallContainers.size(), s.halls.entrySet().stream()
+                                .map(e -> new ResultPacket.HallAmount(e.getKey(), e.getValue())).toList())).toList(),
                 anchors.stream().map(a -> container(a, boxes.get(a))).toList());
     }
 
