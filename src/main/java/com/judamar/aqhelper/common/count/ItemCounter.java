@@ -13,7 +13,11 @@ public final class ItemCounter {
     private final Map<String, long[]> counts = new HashMap<>();
 
     public void stack(String id, int count, @Nullable NbtCompound tag) {
-        if (!add(id, count, 0) || tag == null || !isShulker(id)) return;
+        if (add(id, count, 0) && tag != null && isShulker(id)) inside(count, tag);
+    }
+
+    /** What {@code count} shulker boxes with this tag hold; the boxes themselves are not added. */
+    public void inside(int count, NbtCompound tag) {
         NbtList inside = tag.getCompound("BlockEntityTag").getList("Items", NbtElement.COMPOUND_TYPE);
         for (int i = 0; i < inside.size(); i++) {
             NbtCompound nested = inside.getCompound(i);

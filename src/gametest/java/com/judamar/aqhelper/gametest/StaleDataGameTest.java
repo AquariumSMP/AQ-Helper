@@ -11,9 +11,13 @@ import com.judamar.aqhelper.common.model.ZoneType;
 import com.judamar.aqhelper.mixin.ChunkStorageAccessor;
 import com.judamar.aqhelper.server.StorageReader;
 import java.util.Comparator;
+import java.util.ConcurrentModificationException;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.entity.LootableContainerBlockEntity;
 import net.minecraft.inventory.Inventories;
@@ -52,7 +56,8 @@ public class StaleDataGameTest implements FabricGameTest {
                         barrel.entity().setStack(0, new ItemStack(Items.STONE, 64));
                         barrel.unload();
                         // the pending change sends the reader to disk; the result cannot be applied before we return
-                        for (int i = 0; i < StorageReader.DIRTY_INTERVAL && barrel.diskReads() == 0; i++) {
+                        for (int i = 0; i < StorageReader.UNLOAD_WAIT + StorageReader.DIRTY_INTERVAL
+                                && barrel.diskReads() == 0; i++) {
                             barrel.tickReader();
                         }
                         context.assertTrue(barrel.diskReads() == 1, "no salió la lectura de disco");
@@ -112,6 +117,11 @@ public class StaleDataGameTest implements FabricGameTest {
 
     @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_stale_revived", tickLimit = 200)
     public void chunkWaitingToUnloadIsReadFromMemory(TestContext context) {
+        // C2ME unloads at once, so the state under test cannot be built
+        if (FabricLoader.getInstance().isModLoaded("c2me")) {
+            context.complete();
+            return;
+        }
         Barrel barrel = new Barrel(context, 1300);
         boolean[] done = {false};
         boolean[] ready = {false};
@@ -173,6 +183,140 @@ public class StaleDataGameTest implements FabricGameTest {
                 .completeIfSuccessful();
     }
 
+    // the count tests keep their chunk loaded: a save left pending by C2ME upsets the next unload test
+
+    /** The first result is held on its worker while the chest changes and is read again. */
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_count_change", tickLimit = 200)
+    public void anOlderCountNeverReplacesANewerOne(TestContext context) {
+        Barrel barrel = new Barrel(context, 1700);
+        Gate gate = new Gate(false);
+        barrel.entity().setStack(1, gate.shulker());
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> {
+                    barrel.tickUntil(gate::entered);
+                    context.assertTrue(!barrel.complete() && barrel.record() == null, "leído con un lote en vuelo");
+                    barrel.entity().removeStack(1);
+                    barrel.entity().setStack(0, new ItemStack(Items.STONE, 32));
+                    barrel.tickUntil(() -> barrel.holds(32));
+                    context.assertTrue(barrel.complete(), "lectura incompleta");
+                    gate.open();
+                    barrel.settle();
+                    barrel.expect(32);
+                    barrel.reader.stop();
+                })
+                .completeIfSuccessful();
+    }
+
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_count_broken", tickLimit = 200)
+    public void aBrokenContainerDoesNotComeBack(TestContext context) {
+        Barrel barrel = new Barrel(context, 1900);
+        Gate gate = new Gate(false);
+        barrel.entity().setStack(1, gate.shulker());
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> {
+                    barrel.tickUntil(gate::entered);
+                    context.assertTrue(!barrel.complete(), "completa con un lote en vuelo");
+                    barrel.entity().clear();
+                    barrel.world.setBlockState(barrel.pos, Blocks.AIR.getDefaultState());
+                    barrel.tickUntil(barrel::complete);
+                    gate.open();
+                    barrel.settle();
+                    context.assertTrue(barrel.record() == null, "el barril volvió: " + barrel.record());
+                    barrel.reader.stop();
+                })
+                .completeIfSuccessful();
+    }
+
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_count_error", tickLimit = 200)
+    public void aContainerThatFailsToCountIsReadAgain(TestContext context) {
+        Barrel barrel = new Barrel(context, 2100);
+        Gate gate = new Gate(true);
+        barrel.entity().setStack(1, gate.shulker());
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> {
+                    barrel.tickUntil(gate::entered);
+                    // one dirty interval passes before the repeated read
+                    for (int i = 0; i < 3; i++) {
+                        sleep();
+                        barrel.tickReader();
+                    }
+                    context.assertTrue(!barrel.complete(), "completa con un contenedor sin contar");
+                    barrel.tickUntil(barrel::complete);
+                    barrel.expect(1);
+                    barrel.reader.stop();
+                })
+                .completeIfSuccessful();
+    }
+
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_stale_wait", tickLimit = 200)
+    public void aChunkJustUnloadedIsNotReadFromDiskAtOnce(TestContext context) {
+        Barrel barrel = new Barrel(context, 2300);
+        boolean[] done = {false};
+        boolean[] ready = {false};
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> barrel.expect(1))
+                .createAndAdd(() -> {
+                    if (!done[0]) {
+                        done[0] = true;
+                        // past the wait that starting the reader imposes
+                        for (int i = 0; i < StorageReader.UNLOAD_WAIT; i++) barrel.tickReader();
+                        barrel.entity().setStack(0, new ItemStack(Items.STONE, 64));
+                        barrel.unload();
+                        for (int i = 1; i < StorageReader.UNLOAD_WAIT; i++) {
+                            barrel.tickReader();
+                            context.assertTrue(barrel.diskReads() == 0, "leyó del disco a los " + i + " ticks");
+                        }
+                        barrel.tickReader();
+                        context.assertTrue(barrel.diskReads() == 1, "no salió la lectura de disco");
+                        ready[0] = true;
+                    }
+                    context.assertTrue(ready[0], "el montaje no terminó");
+                    barrel.expect(64);
+                    barrel.close();
+                })
+                .completeIfSuccessful();
+    }
+
+    /** A shulker whose tag holds its worker until opened, or throws the first time it is read. */
+    private static final class Gate {
+        private final CountDownLatch reading = new CountDownLatch(1);
+        private final CountDownLatch open = new CountDownLatch(1);
+        private final boolean fails;
+
+        Gate(boolean fails) {
+            this.fails = fails;
+        }
+
+        ItemStack shulker() {
+            ItemStack stack = new ItemStack(Items.SHULKER_BOX);
+            stack.setNbt(new NbtCompound() {
+                @Override
+                public NbtCompound getCompound(String key) {
+                    boolean first = reading.getCount() > 0;
+                    reading.countDown();
+                    if (first && fails) throw new ConcurrentModificationException("edited while read");
+                    if (first) {
+                        try {
+                            open.await(10, TimeUnit.SECONDS);
+                        } catch (InterruptedException e) {
+                            throw new GameTestException(e.toString());
+                        }
+                    }
+                    return super.getCompound(key);
+                }
+            });
+            return stack;
+        }
+
+        boolean entered() {
+            return reading.getCount() == 0;
+        }
+
+        void open() {
+            open.countDown();
+        }
+    }
+
     private static void sleep() {
         try {
             Thread.sleep(5);
@@ -208,6 +352,27 @@ public class StaleDataGameTest implements FabricGameTest {
         void tickReader() {
             budget.start();
             reader.tick(budget);
+        }
+
+        /** Ticks the reader inside one callback, giving the worker time to answer. */
+        void tickUntil(BooleanSupplier done) {
+            for (int i = 0; i < 200 && !done.getAsBoolean(); i++) {
+                sleep();
+                tickReader();
+            }
+            context.assertTrue(done.getAsBoolean(), "el lector no llegó: " + record());
+        }
+
+        /** Long enough for a released result to arrive and be applied or dropped. */
+        void settle() {
+            for (int i = 0; i < 20; i++) {
+                sleep();
+                tickReader();
+            }
+        }
+
+        boolean complete() {
+            return reader.progress().of(ZoneType.BULK).complete();
         }
 
         WorldChunk load() {

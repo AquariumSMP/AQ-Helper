@@ -112,9 +112,6 @@ Una búsqueda admite 512 materiales; si la lista tiene más, se buscan los 512 q
 - Los servidores detrás de la misma dirección de proxy comparten el avance guardado.
 - Los chunks guardados antes de 1.18 no se pueden leer hasta que alguien entre en ellos.
 - Las hoppers no se cuentan.
-- Con C2ME, si el mod lee del disco un chunk en las primeras decenas de milisegundos después de descargarse, puede leer
-  datos anteriores o ninguno, y así quedan hasta que el chunk se vuelva a cargar. En la prueba, el guardado tardó entre
-  20 y 50 ms en aparecer.
 
 ## Dónde se guardan los archivos
 
@@ -129,26 +126,29 @@ El índice del storage solo está en memoria y se rehace con la siguiente búsqu
 
 ### Servidor
 
-2000 cofres dobles (4000 mitades con 27 shulkers de 27 stacks, cada shulker de un solo item), 512 materiales buscados,
-chunks cargados, ticks a 50 ms. Servidor de pruebas en un equipo de 4 hilos con otro juego abierto. Tres ejecuciones:
+2000 cofres dobles (4000 mitades con 27 shulkers de 27 stacks), 512 materiales buscados, chunks cargados, ticks a
+50 ms. Servidor de pruebas en un equipo de 4 hilos con otro juego abierto. Los shulkers se abren fuera del hilo del
+servidor. "Un item" es un solo tipo de item por shulker, como en un storage ordenado; "mixed" es un item distinto en
+cada stack.
 
-| | 1 | 2 | 3 |
-|---|---|---|---|
-| Primera lectura (máximo aceptado: 1200 ticks) | 1018 ticks (51 s) | 1007 ticks (50 s) | 1076 ticks (54 s) |
-| Media por tick mientras lee | 0,54 ms | 0,54 ms | 0,54 ms |
-| Percentil 99 mientras lee (tope: 1 ms) | 0,83 ms | 0,82 ms | 0,91 ms |
-| Tick máximo | 9,9 ms | 12,4 ms | 8,1 ms |
-| Ticks de más de 1 ms | 7 de 1125 | 8 de 1125 | 10 de 1203 |
-| Primer tick | 5,0 ms | 6,4 ms | 5,2 ms |
-| Cambio visto en, como mucho | 17 ticks | 17 ticks | 13 ticks |
+| | un item 1 | un item 2 | un item 3 | mixed 1 | mixed 2 |
+|---|---|---|---|---|---|
+| Primera lectura, en ticks (máximo aceptado: 1200) | 145 (7 s) | 175 (9 s) | 135 (7 s) | 118 (6 s) | 129 (6 s) |
+| Mediana por tick mientras lee | 0,47 ms | 0,47 ms | 0,47 ms | 0,47 ms | 0,47 ms |
+| Media por tick mientras lee | 0,63 ms | 0,68 ms | 0,67 ms | 0,86 ms | 0,84 ms |
+| Percentil 99 mientras lee (tope: 1 ms) | 4,2 ms | 5,3 ms | 5,4 ms | 6,9 ms | 14,1 ms |
+| Tick máximo | 5,3 ms | 5,3 ms | 5,6 ms | 9,6 ms | 16,0 ms |
+| Ticks de más de 1 ms | 13 de 285 | 16 de 294 | 17 de 264 | 24 de 338 | 12 de 369 |
+| Cambio visto en, como mucho (tope: 20 ticks) | 17 | 20 | 15 | 34 | 37 |
 
-**El tope de 1 ms se cumple en el percentil 99, no en todos los ticks.** Los más lentos son los primeros de la primera
-búsqueda después de arrancar, probablemente porque la JVM todavía no ha compilado ese código. En la mayoría de los demás que pasan de 1 ms,
-el hilo del servidor usó mucho menos tiempo de CPU que el transcurrido (otros procesos o el recolector de basura).
+**El tope de 1 ms por tick no se cumple en todos los ticks, ni en el percentil 99 de la primera lectura.** Los ticks
+más lentos son los primeros de la primera búsqueda después de arrancar (empezar la búsqueda, el primer contenedor, el
+primer envío al worker), con la JVM todavía sin compilar ese código. La lectura dura tan poco que esos pocos ticks ya
+pasan del 1 %. En la mayoría de los demás que pasan de 1 ms, el hilo del servidor usó mucho menos tiempo de CPU que el
+transcurrido (otros procesos, los workers o el recolector de basura).
 
-Con un item distinto en cada stack (`-Pbench=mixed`), que es el caso más caro de contar y no el de un storage ordenado,
-**la primera lectura no cumple el máximo**: 1750 ticks (88 s), percentil 99 de 1,43 ms mientras lee (0,84 ms de
-CPU) y un cambio visto en 34 ticks.
+Con un item distinto en cada stack, además, un cambio tarda hasta 37 ticks en verse: armar el resultado de 512
+materiales sobre ese contenido tarda cientos de milisegundos en su worker.
 
 ### Cliente
 
@@ -159,17 +159,9 @@ el render encendido; 0,02 a 0,04 ms sin etiquetas.
 
 Probado: tests unitarios y de juego, y el cliente real en un jugador con Litematica y malilib.
 
-Tests de juego del servidor con otros mods:
-
-| Mods | Resultado |
-|---|---|
-| Lithium 0.11.4 | pasan los 20 |
-| C2ME 0.2.0+alpha.11.18, solo o con Lithium | pasan 18, fallan 2 |
-
-Los dos fallos con C2ME:
-
-- `chunkWaitingToUnloadIsReadFromMemory` no llega a montar su caso, porque con C2ME el chunk se descarga en el acto.
-- `unloadedChunkIsReadWithoutLoadingIt` falla porque C2ME guarda los chunks con retraso. Ver el límite de abajo.
+Los tests de juego del servidor pasan con Lithium 0.11.4 y C2ME 0.2.0+alpha.11.18 puestos a la vez. Con C2ME,
+`chunkWaitingToUnloadIsReadFromMemory` termina sin hacer nada, porque el chunk se descarga en el acto y no se puede
+montar el caso.
 
 **Sin probar:**
 

@@ -93,7 +93,7 @@ public final class ContainerIndex {
         snapshot = null;
     }
 
-    private static ChunkKey chunkOf(ContainerKey key) {
+    public static ChunkKey chunkOf(ContainerKey key) {
         return new ChunkKey(key.dimension(), BlockPos.unpackLongX(key.pos()) >> 4, BlockPos.unpackLongZ(key.pos()) >> 4);
     }
 }

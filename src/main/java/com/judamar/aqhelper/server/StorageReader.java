@@ -1,5 +1,7 @@
 package com.judamar.aqhelper.server;
 
+import static com.judamar.aqhelper.common.index.ContainerIndex.chunkOf;
+
 import com.judamar.aqhelper.AqHelperMod;
 import com.judamar.aqhelper.common.count.ChestSpan;
 import com.judamar.aqhelper.common.count.ChunkNbtReader;
@@ -53,17 +55,42 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Keeps an index of the zone containers without ever loading a chunk: loaded chunks are read on the
  * server thread, one container at a time within the tick budget; unloaded ones from their saved NBT.
- * Everything runs on the server thread except the disk callback, which only touches {@link #results}.
+ * Shulker boxes are opened on a worker, from a snapshot the server thread takes of each container.
+ * Everything runs on the server thread except the disk callback, which only touches {@link #results}, and
+ * {@link Snapshot#count}, which only touches its snapshot and ends in {@link #counted}.
  */
 public final class StorageReader {
     public static final int DIRTY_INTERVAL = 10;
     public static final int MAX_DISK_READS = 4;
+    public static final int BATCH_SIZE = 32;
+    public static final int MAX_BATCHES = 4;
+    /** Ticks before a chunk just unloaded is read from disk: C2ME saves it some time later. */
+    public static final int UNLOAD_WAIT = 40;
 
     /** The running reader, watched by the mixins and the chunk events. */
     public static volatile @Nullable StorageReader active;
 
     private record DiskResult(int session, ChunkKey chunk, int request,
             Optional<Map<ContainerKey, ContainerRecord>> records, @Nullable Throwable error) {}
+
+    private record Shulker(int count, NbtCompound tag) {}
+
+    /** A container as the server thread saw it: loose stacks added up, shulker boxes still closed. */
+    private record Snapshot(ContainerKey key, ChestSpan box, ItemCounter counter, List<Shulker> shulkers) {
+        /** Runs on a worker. Reading the tags there is safe: vanilla never edits a shulker's tag while it is stored. */
+        Counted count() {
+            try {
+                for (Shulker shulker : shulkers) counter.inside(shulker.count(), shulker.tag());
+                return new Counted(this, new ContainerRecord(key, box.anchor(), box.span(), counter.result()), null);
+            } catch (RuntimeException e) {
+                return new Counted(this, null, e);
+            }
+        }
+    }
+
+    private record Counted(Snapshot snapshot, @Nullable ContainerRecord record, @Nullable RuntimeException error) {}
+
+    private record Batch(int session, List<Counted> containers) {}
 
     /** The dimension id is kept so that markDirty, outside the budget, never builds it. */
     private record ZoneChunks(String dimension, LongOpenHashSet chunks) {}
@@ -89,6 +116,17 @@ public final class StorageReader {
     /** Chunks whose last read came from disk. */
     private final Set<ChunkKey> fromDisk = new HashSet<>();
     private final Set<ChunkKey> warned = new HashSet<>();
+    /** Chunks being read from memory: READ once no position is left and no snapshot is outstanding. */
+    private final Set<ChunkKey> counting = new HashSet<>();
+    /** The only snapshot of each container whose result may still be applied. */
+    private final Map<ChunkKey, Map<ContainerKey, Snapshot>> outstanding = new HashMap<>();
+    /** Snapshots not yet sent to a worker. */
+    private List<Snapshot> batch = new ArrayList<>(BATCH_SIZE);
+    private int batches;
+    private final ConcurrentLinkedQueue<Batch> counted = new ConcurrentLinkedQueue<>();
+    private final ArrayDeque<Counted> applying = new ArrayDeque<>();
+    /** Reader tick of the last unload of each zone chunk, until its disk read is launched. */
+    private final Map<ChunkKey, Integer> unloadedAt = new HashMap<>();
     private final ConcurrentLinkedQueue<DiskResult> results = new ConcurrentLinkedQueue<>();
     private final Reference2ObjectOpenHashMap<Item, String> itemIds = new Reference2ObjectOpenHashMap<>();
 
@@ -120,6 +158,8 @@ public final class StorageReader {
                     .chunks().add(ChunkPos.toLong(chunk.x(), chunk.z()));
         }
         pending = sorted(zones.chunks().keySet(), nearest);
+        // any of them may have been unloaded just before, with its save still on the way
+        pending.forEach(chunk -> unloadedAt.put(chunk, 0));
         active = this;
     }
 
@@ -145,8 +185,14 @@ public final class StorageReader {
         while (budget.hasTime() && step()) {
             // one result, container or chunk per step
         }
-        while (diskReads < MAX_DISK_READS && !diskQueue.isEmpty()) {
-            readFromDisk(removeFirst(diskQueue));
+        send(1);
+        for (Iterator<ChunkKey> queued = diskQueue.iterator(); diskReads < MAX_DISK_READS && queued.hasNext(); ) {
+            ChunkKey chunk = queued.next();
+            Integer unloaded = unloadedAt.get(chunk);
+            if (unloaded != null && ticks - unloaded < UNLOAD_WAIT) continue;
+            queued.remove();
+            unloadedAt.remove(chunk);
+            readFromDisk(chunk);
         }
     }
 
@@ -182,19 +228,33 @@ public final class StorageReader {
     }
 
     /**
-     * Fires before the chunk is saved, so the read is only queued here: it is launched by a later tick,
-     * when the save has already reached the IO worker.
+     * Fires before the chunk is saved, so the read is only queued here: it is launched UNLOAD_WAIT ticks
+     * later, when the save has reached the IO worker.
      */
     void chunkUnloaded(ServerWorld world, ChunkPos pos) {
         ChunkKey chunk = zoneChunk(world, pos);
         if (chunk == null) return;
-        if (progress.get(chunk) != ReadProgress.State.READ || fromDisk.contains(chunk)) {
+        unloadedAt.put(chunk, ticks);
+        boolean lost = outstanding.containsKey(chunk);
+        if (lost || progress.get(chunk) != ReadProgress.State.READ || fromDisk.contains(chunk)) {
+            toDisk(chunk, lost);
             pending.remove(chunk);
-            live.remove(chunk);
-            diskQueue.add(chunk);
-            // a read still in flight is older than this save
-            requests.merge(chunk, 1, Integer::sum);
         }
+    }
+
+    /** Whatever was taken or asked of the chunk before is older than what is on disk. */
+    private void toDisk(ChunkKey chunk, boolean lost) {
+        if (lost) progress.set(chunk, ReadProgress.State.PENDING);
+        newRequest(chunk);
+        diskQueue.add(chunk);
+    }
+
+    /** Makes stale every disk read and snapshot of the chunk, and returns the number of the new request. */
+    private int newRequest(ChunkKey chunk) {
+        live.remove(chunk);
+        counting.remove(chunk);
+        outstanding.remove(chunk);
+        return requests.merge(chunk, 1, Integer::sum);
     }
 
     private void reset() {
@@ -211,6 +271,13 @@ public final class StorageReader {
         fromDisk.clear();
         warned.clear();
         results.clear();
+        counting.clear();
+        outstanding.clear();
+        batch = new ArrayList<>(BATCH_SIZE);
+        batches = 0;
+        counted.clear();
+        applying.clear();
+        unloadedAt.clear();
         index.clear();
         progress = new ReadProgress(Map.of());
     }
@@ -230,11 +297,17 @@ public final class StorageReader {
 
     private boolean step() {
         DiskResult result = results.poll();
+        // with a full batch and no worker free, no more snapshots are taken
+        boolean room = batch.size() < BATCH_SIZE;
         if (result != null) {
             apply(result);
-        } else if (!dirtyQueue.isEmpty()) {
+        } else if (!applying.isEmpty()) {
+            apply(applying.poll());
+        } else if (!counted.isEmpty()) {
+            receive(counted.poll());
+        } else if (room && !dirtyQueue.isEmpty()) {
             reread(removeFirst(dirtyQueue));
-        } else if (!live.isEmpty()) {
+        } else if (room && !live.isEmpty()) {
             readNextLive();
         } else if (!pending.isEmpty()) {
             classify(removeFirst(pending));
@@ -257,7 +330,7 @@ public final class StorageReader {
         }
         diskQueue.remove(chunk);
         fromDisk.remove(chunk);
-        requests.merge(chunk, 1, Integer::sum);
+        newRequest(chunk);
         // only references are copied: the zone filter and the reading are done one container per step
         Map<BlockPos, BlockEntity> entities = loaded.getBlockEntities();
         Map<BlockPos, NbtCompound> unbuilt = ((ChunkAccessor) loaded).aqhelper$getBlockEntityNbts();
@@ -268,10 +341,14 @@ public final class StorageReader {
             BlockPos pos = BlockPos.fromLong(key.pos());
             if (!entities.containsKey(pos) && !unbuilt.containsKey(pos)) positions.add(pos);
         }
-        if (positions.isEmpty()) {
+        counting.add(chunk);
+        if (!positions.isEmpty()) live.put(chunk, positions);
+        finishIfCounted(chunk);
+    }
+
+    private void finishIfCounted(ChunkKey chunk) {
+        if (!live.containsKey(chunk) && !outstanding.containsKey(chunk) && counting.remove(chunk)) {
             progress.set(chunk, ReadProgress.State.READ);
-        } else {
-            live.put(chunk, positions);
         }
     }
 
@@ -281,21 +358,20 @@ public final class StorageReader {
         ServerWorld world = world(chunk.dimension());
         WorldChunk loaded = inMemory(world, chunk.x(), chunk.z());
         if (loaded == null) {
-            live.remove(chunk);
-            diskQueue.add(chunk);
+            toDisk(chunk, outstanding.containsKey(chunk));
             return;
         }
         BlockPos pos = entry.getValue().poll();
         read(new ContainerKey(chunk.dimension(), pos.asLong()), loaded);
         if (entry.getValue().isEmpty()) {
             live.remove(chunk);
-            progress.set(chunk, ReadProgress.State.READ);
+            finishIfCounted(chunk);
         }
     }
 
     private void reread(ContainerKey key) {
         BlockPos pos = BlockPos.fromLong(key.pos());
-        ChunkKey chunk = new ChunkKey(key.dimension(), pos.getX() >> 4, pos.getZ() >> 4);
+        ChunkKey chunk = chunkOf(key);
         WorldChunk loaded = inMemory(world(key.dimension()), chunk.x(), chunk.z());
         if (loaded == null) {
             diskQueue.add(chunk);
@@ -308,50 +384,114 @@ public final class StorageReader {
         BlockPos pos = BlockPos.fromLong(key.pos());
         // outside the zones nothing is ever indexed
         if (zones.zoneAt(key.dimension(), pos.getX(), pos.getY(), pos.getZ()).isEmpty()) return;
-        ContainerRecord old = index.get(key);
         BlockEntity entity = chunk.getBlockEntity(pos);
         if (entity == null || !isContainer(entity)) {
             index.remove(key);
+            forget(key);
             // the other half of a broken chest, even of an empty one, is not marked dirty by the game
             for (BlockPos side : List.of(pos.west(), pos.east(), pos.north(), pos.south())) {
-                ContainerRecord neighbor = index.get(new ContainerKey(key.dimension(), side.asLong()));
-                if (neighbor != null && otherHalf(neighbor) == key.pos()) dirty.add(neighbor.key());
+                ContainerKey neighbor = new ContainerKey(key.dimension(), side.asLong());
+                ChestSpan box = box(neighbor);
+                if (box != null && otherHalf(neighbor.pos(), box) == key.pos()) dirty.add(neighbor);
             }
+            finishIfCounted(chunkOf(key));
             return;
         }
 
         ItemCounter counter = new ItemCounter();
+        List<Shulker> shulkers = new ArrayList<>();
         for (ItemStack stack : ((LootableContainerInvoker) entity).aqhelper$getInvStackList()) {
             if (stack.isEmpty()) continue;
             String id = itemIds.computeIfAbsent(stack.getItem(), (Item item) -> Registries.ITEM.getId(item).toString());
-            counter.stack(id, stack.getCount(), stack.getNbt());
+            counter.stack(id, stack.getCount(), null);
+            NbtCompound tag = stack.getNbt();
+            if (tag != null && ItemCounter.isShulker(id)) shulkers.add(new Shulker(stack.getCount(), tag));
         }
         BlockState state = entity.getCachedState();
         ChestSpan span = state.contains(ChestBlock.CHEST_TYPE)
                 ? ChestSpan.of(key.pos(), state.get(ChestBlock.CHEST_TYPE).asString(),
                         state.get(ChestBlock.FACING).asString())
                 : new ChestSpan(key.pos(), (byte) 0);
-        ContainerRecord record = new ContainerRecord(key, span.anchor(), span.span(), counter.result());
-        index.put(record);
-        rereadIfStale(record, record);
-        if (old != null) rereadIfStale(old, record);
+        Snapshot snapshot = new Snapshot(key, span, counter, shulkers);
+        outstanding.computeIfAbsent(chunkOf(key), k -> new HashMap<>()).put(key, snapshot);
+        batch.add(snapshot);
+        send(BATCH_SIZE);
     }
 
-    /** Queues the half that {@code of} points to if it is indexed with another box than {@code current}. */
-    private void rereadIfStale(ContainerRecord of, ContainerRecord current) {
-        if (of.span() == 0) return;
-        ContainerRecord half = index.get(new ContainerKey(of.key().dimension(), otherHalf(of)));
-        if (half != null && (half.anchor() != current.anchor() || half.span() != current.span())) {
-            dirty.add(half.key());
+    private void send(int atLeast) {
+        if (batch.size() < atLeast || batches >= MAX_BATCHES) return;
+        List<Snapshot> work = batch;
+        batch = new ArrayList<>(BATCH_SIZE);
+        batches++;
+        int current = session;
+        ConcurrentLinkedQueue<Batch> queue = counted;
+        Util.getMainWorkerExecutor().execute(
+                () -> queue.add(new Batch(current, work.stream().map(Snapshot::count).toList())));
+    }
+
+    private void receive(Batch done) {
+        if (done.session() != session) return;
+        batches--;
+        applying.addAll(done.containers());
+        send(BATCH_SIZE);
+    }
+
+    private void apply(Counted result) {
+        ContainerKey key = result.snapshot().key();
+        // a newer snapshot, a removal, a disk read or an unload made it stale
+        if (snapshotOf(key) != result.snapshot()) return;
+        ContainerRecord record = result.record();
+        if (record == null) {
+            // the chunk is not READ until the repeated read lands: the snapshot stays outstanding
+            dirty.add(key);
+            if (warned.add(chunkOf(key))) {
+                AqHelperMod.LOGGER.warn("AQ-Helper: counting a container of {} failed, reading it again",
+                        chunkOf(key), result.error());
+            }
+            return;
         }
+        forget(key);
+        ContainerRecord old = index.get(key);
+        index.put(record);
+        ChestSpan box = new ChestSpan(record.anchor(), record.span());
+        rereadIfStale(key, box, box);
+        if (old != null) rereadIfStale(key, new ChestSpan(old.anchor(), old.span()), box);
+        finishIfCounted(chunkOf(key));
     }
 
-    private static long otherHalf(ContainerRecord record) {
-        if (record.key().pos() != record.anchor()) return record.anchor();
-        return switch (record.span()) {
-            case 1 -> BlockPos.add(record.anchor(), 1, 0, 0);
-            case 2 -> BlockPos.add(record.anchor(), 0, 0, 1);
-            default -> record.anchor();
+    private @Nullable Snapshot snapshotOf(ContainerKey key) {
+        Map<ContainerKey, Snapshot> chunk = outstanding.get(chunkOf(key));
+        return chunk == null ? null : chunk.get(key);
+    }
+
+    private void forget(ContainerKey key) {
+        ChunkKey at = chunkOf(key);
+        Map<ContainerKey, Snapshot> chunk = outstanding.get(at);
+        if (chunk != null && chunk.remove(key) != null && chunk.isEmpty()) outstanding.remove(at);
+    }
+
+    /** The newest box known of a container: of its snapshot if one is outstanding, else of the index. */
+    private @Nullable ChestSpan box(ContainerKey key) {
+        Snapshot snapshot = snapshotOf(key);
+        if (snapshot != null) return snapshot.box();
+        ContainerRecord record = index.get(key);
+        return record == null ? null : new ChestSpan(record.anchor(), record.span());
+    }
+
+    /** Queues the half that {@code of} points to if it is known with another box than {@code current}. */
+    private void rereadIfStale(ContainerKey key, ChestSpan of, ChestSpan current) {
+        if (of.span() == 0) return;
+        ContainerKey half = new ContainerKey(key.dimension(), otherHalf(key.pos(), of));
+        ChestSpan box = box(half);
+        if (box != null && !box.equals(current)) dirty.add(half);
+    }
+
+    private static long otherHalf(long pos, ChestSpan box) {
+        if (pos != box.anchor()) return box.anchor();
+        return switch (box.span()) {
+            case 1 -> BlockPos.add(box.anchor(), 1, 0, 0);
+            case 2 -> BlockPos.add(box.anchor(), 0, 0, 1);
+            default -> box.anchor();
         };
     }
 
@@ -361,7 +501,7 @@ public final class StorageReader {
             unreadable(chunk, "the dimension does not exist", null);
             return;
         }
-        int request = requests.merge(chunk, 1, Integer::sum);
+        int request = newRequest(chunk);
         int current = session;
         ZoneSet zoneSet = zones;
         ConcurrentLinkedQueue<DiskResult> queue = results;
