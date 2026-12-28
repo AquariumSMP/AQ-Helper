@@ -79,7 +79,8 @@ public final class ResultsBuilder {
             int zoneIndex = (inHall ? hallNames : bulkNames).indexOf(zone.get().name());
             ContainerKey anchor = inHall ? new ContainerKey(key.dimension(), record.anchor()) : null;
             Box box = null;
-            if (key.dimension().equals(dimension)) {
+            // the bulk is only counted: it says whether a restock can come
+            if (inHall && key.dimension().equals(dimension)) {
                 box = boxes.computeIfAbsent(record.anchor(), a -> new Box());
                 box.span = (byte) Math.max(box.span, record.span());
             }

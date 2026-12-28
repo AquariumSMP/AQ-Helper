@@ -72,6 +72,21 @@ public final class ClientSearch {
         version++;
     }
 
+    /** Forgets the list, also the saved one. */
+    public static void removeList() {
+        search.setList(null);
+        result = null;
+        resumePending = false;
+        sendStop();
+        version++;
+        if (server == null) return;
+        try {
+            STORE.delete(server);
+        } catch (IOException e) {
+            AqHelperMod.LOGGER.warn("AQ-Helper: could not delete the search progress", e);
+        }
+    }
+
     public static void setRendering(boolean rendering) {
         if (!search.exists()) return;
         search.setRendering(rendering);

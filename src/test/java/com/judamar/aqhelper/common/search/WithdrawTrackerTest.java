@@ -15,23 +15,44 @@ class WithdrawTrackerTest {
             SearchProgress.fromList("casa", List.of(new ListEntry(STONE, 3456, 3456)), 1, Map.of());
 
     @Test
-    void takingFromTheContainerIsDiscounted() {
-        t.open(Map.of());
-        assertTrue(t.close(p, Map.of(STONE, 64L), true));
+    void takingIsDiscountedWhileTheContainerIsOpen() {
+        t.open(p, Map.of());
+        assertTrue(t.update(p, Map.of(STONE, 64L)));
         assertEquals(3392, p.remaining(STONE));
-    }
-
-    @Test
-    void invalidCloseChangesNothing() {
-        t.open(Map.of(STONE, 64L));
-        assertFalse(t.close(p, Map.of(), false));
+        assertFalse(t.update(p, Map.of(STONE, 64L)));
+        assertTrue(t.update(p, Map.of(STONE, 128L)));
+        assertEquals(3328, p.remaining(STONE));
+        // put back, or a click the server refused
+        assertTrue(t.update(p, Map.of()));
         assertEquals(3456, p.remaining(STONE));
-        assertFalse(t.isOpen());
     }
 
     @Test
-    void closeWithoutOpenChangesNothing() {
-        assertFalse(t.close(p, Map.of(STONE, 64L), true));
+    void leavingOwnItemsAndTakingThemBackIsNotWithdrawing() {
+        t.open(p, Map.of(STONE, 64L));
+        t.update(p, Map.of());
+        t.update(p, Map.of(STONE, 64L));
+        assertEquals(3456, p.remaining(STONE));
+    }
+
+    @Test
+    void aChangeFromElsewhereIsKept() {
+        t.open(p, Map.of());
+        t.update(p, Map.of(STONE, 128L));
+        p.recordContainer(Map.of(STONE, 28L), Map.of());
+        t.rebase();
+        t.update(p, Map.of(STONE, 192L));
+        assertEquals(3456 - 192 + 28, p.remaining(STONE));
+    }
+
+    @Test
+    void closedOrWithAnotherListChangesNothing() {
+        assertFalse(t.update(p, Map.of(STONE, 64L)));
+        t.open(p, Map.of());
+        assertFalse(t.update(null, Map.of(STONE, 64L)));
+        t.close();
+        assertFalse(t.isOpen());
+        assertFalse(t.update(p, Map.of(STONE, 64L)));
         assertEquals(3456, p.remaining(STONE));
     }
 }

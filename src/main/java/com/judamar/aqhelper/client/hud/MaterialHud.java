@@ -41,6 +41,7 @@ public final class MaterialHud {
     private static final int ROW = 12;
     private static final int ICON = 10;
     private static final int WHITE = 0xFFFFFF;
+    private static final int RED = 0xFF5555;
     private static final int BACKGROUND = 0xA0000000;
 
     private record Cell(String text, int x, int y, int color) {}
@@ -192,8 +193,8 @@ public final class MaterialHud {
                     ? " · " + text(Msg.HUD_RESTOCK_COUNT, panel.hiddenRestock()) : "";
             line(font, text(Msg.HUD_MORE, panel.hidden()) + restock);
         }
-        if (panel.none() == 1) line(font, text(Msg.HUD_NONE_ONE));
-        if (panel.none() > 1) line(font, text(Msg.HUD_NONE_MANY, panel.none()));
+        if (panel.none() == 1) line(font, text(Msg.HUD_NONE_ONE), RED);
+        if (panel.none() > 1) line(font, text(Msg.HUD_NONE_MANY, panel.none()), RED);
         if (trimmed) line(font, text(Msg.HUD_TRIMMED, result.containers().size()));
         height += PAD - 1;
     }
@@ -208,7 +209,11 @@ public final class MaterialHud {
     }
 
     private static void line(TextRenderer font, String text) {
-        cell(font, text, PAD, WHITE);
+        line(font, text, WHITE);
+    }
+
+    private static void line(TextRenderer font, String text, int color) {
+        cell(font, text, PAD, color);
         height += LINE;
     }
 

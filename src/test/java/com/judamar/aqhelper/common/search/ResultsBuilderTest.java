@@ -83,11 +83,21 @@ class ResultsBuilderTest {
         assertEquals(List.of(new ZoneAmount(0, 7), new ZoneAmount(1, 12)), result.totals().get(0).halls());
     }
 
-    @Test void bulkIsCountedApart() {
-        ResultPacket result = build(List.of(record(OW, 1, 25, 10, 20)), 0);
-        assertEquals(new ResultPacket.Total(0, 0, 0, List.of(), List.of(new ZoneAmount(0, 30)), -1),
+    @Test void bulkIsCountedApartAndHasNoBoxes() {
+        ContainerRecord hall = record(OW, 1, 1, 5, 0);
+        ResultPacket result = build(List.of(hall, record(OW, 1, 25, 10, 20)), 0);
+        assertEquals(new ResultPacket.Total(5, 0, 1, List.of(new ZoneAmount(0, 5)), List.of(new ZoneAmount(0, 30)), -1),
                 result.totals().get(0));
-        assertEquals(1, result.containers().size());
+        assertEquals(List.of(hall.anchor()), result.containers().stream().map(ResultPacket.Container::anchor).toList());
+    }
+
+    @Test void theBulkDoesNotUseUpTheNearest2000() {
+        List<ContainerRecord> records = new ArrayList<>();
+        for (int i = 0; i <= 2000; i++) records.add(record(OW, i % 100, 20 + i / 100 % 10, 1, 0));
+        for (int x = 0; x < 2000; x++) records.add(record(OW, x, 1, 1, 0));
+        ResultPacket result = build(records, 0);
+        assertEquals(2000, result.containers().size());
+        assertFalse(result.trimmed());
     }
 
     @Test void theBulkIsSplitByZone() {
@@ -103,10 +113,8 @@ class ResultsBuilderTest {
         ResultPacket result = build(List.of(record(OW, 1, 25, 10, 0)), List.of(record(NETHER, 2, 1, 64, 0), here), 0);
         assertEquals(0, result.totals().get(0).arriving());
         assertEquals(0, result.totals().get(0).hallContainers());
-        assertTrue(result.containers().contains(new ResultPacket.Container(here.anchor(), (byte) 0,
-                List.of(new ResultPacket.Entry(0, 0, 0)))), result.containers().toString());
-        // the other one is the bulk's
-        assertEquals(2, result.containers().size());
+        assertEquals(List.of(new ResultPacket.Container(here.anchor(), (byte) 0,
+                List.of(new ResultPacket.Entry(0, 0, 0)))), result.containers());
     }
 
     @Test void withoutBulkNothingArrives() {
@@ -118,7 +126,7 @@ class ResultsBuilderTest {
     @Test void anEmptiedBulkChestIsIgnored() {
         ResultPacket result = build(List.of(record(OW, 1, 25, 10, 0)), List.of(record(OW, 3, 25, 64, 0)), 0);
         assertEquals(-1, result.totals().get(0).arriving());
-        assertEquals(1, result.containers().size());
+        assertEquals(List.of(), result.containers());
     }
 
     @Test void anEmptiedRecordDoesNotHideRealAmounts() {

@@ -119,13 +119,21 @@ public final class SearchProgress {
 
     /** The player's inventory on opening and on closing a container. Returns whether anything wanted moved. */
     public boolean recordContainer(Map<String, Long> before, Map<String, Long> after) {
+        return recordSince(withdrawn(), before, after);
+    }
+
+    Map<String, Long> withdrawn() {
+        return Map.copyOf(withdrawn);
+    }
+
+    /** The same while the container is still open. base is what was withdrawn on opening it. */
+    boolean recordSince(Map<String, Long> base, Map<String, Long> before, Map<String, Long> after) {
         boolean changed = false;
         for (String id : needed.keySet()) {
             long taken = after.getOrDefault(id, 0L) - before.getOrDefault(id, 0L);
-            long old = withdrawn.getOrDefault(id, 0L);
             // the need never goes above what the list asked for at the start
-            long now = Math.max(-carried.getOrDefault(id, 0L), old + taken);
-            if (now == old) continue;
+            long now = Math.max(-carried.getOrDefault(id, 0L), base.getOrDefault(id, 0L) + taken);
+            if (now == withdrawn.getOrDefault(id, 0L)) continue;
             withdrawn.put(id, now);
             changed = true;
         }

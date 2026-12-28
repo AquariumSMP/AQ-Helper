@@ -2,6 +2,7 @@ package com.judamar.aqhelper.common.storage;
 
 import com.judamar.aqhelper.common.search.SearchProgress;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
 
@@ -20,6 +21,10 @@ public final class ProgressStore {
 
     public void save(String server, SearchProgress progress) throws IOException {
         AtomicFile.write(file(server), progress.toJson().toString());
+    }
+
+    public void delete(String server) throws IOException {
+        Files.deleteIfExists(file(server));
     }
 
     private Path file(String server) {

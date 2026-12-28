@@ -86,15 +86,18 @@ por el que los items solo pasan contaría como cofre vaciado.
 La pantalla se cierra y aparecen las cajas en el mundo y la lista en pantalla. Se busca lo que muestra la material list:
 los materiales ignorados no entran.
 
-- Cada contenedor con algo de la lista lleva una caja visible a través de las paredes. Un cofre doble es una sola caja.
+- Cada contenedor de un hall con algo de la lista lleva una caja visible a través de las paredes. Un cofre doble es una
+  sola caja. Los del bulk no se marcan: solo se cuentan, para decir si queda restock.
 - Las etiquetas salen a 8 bloques o menos, 12 como máximo.
-- Con un contenedor del hall o del bulk abierto, se resaltan los slots que sirven.
+- Con un contenedor de un hall abierto, se resaltan los slots que sirven.
 - Verde: hay items sueltos. Naranja: solo dentro de shulkers. Amarillo, `en camino`: el cofre se vació y el restock
   llega ahí.
 - Cuentan cofres, cofres trampa, barriles, shulkers colocados y, solo en el bulk, hoppers. Las hoppers de un hall no se
   cuentan, porque los items de sus filtros darían resultados falsos.
 - La tecla **N** oculta y muestra todo. Se cambia en Opciones, Controles. Con todo oculto el servidor deja de trabajar
   para ese jugador.
+- **Quitar lista**, en la pestaña **Buscar** de la ventana del mod, borra la lista y lo que llevas descontado de ella.
+  Con una búsqueda encima, ese botón es **Quitar búsqueda** y la lista vuelve.
 - **Shift** y esa misma tecla abren la ventana del mod. Agacharse es la misma tecla: agachado, N también abre la ventana.
 
 ![Cofre grande abierto con los slots útiles resaltados en verde y los shulkers útiles en naranja](docs/img/slots.png)
@@ -200,7 +203,7 @@ En la pestaña **Opciones** se elige usar siempre el panel, y en cuál de seis p
 | `bulk 500` | amarillo | En los halls no hay nada. El número es todo lo que hay en el bulk. |
 | `oeste 500`, `... (oeste +1)` | amarillo | Con dos o más bulks sale el nombre del que alcanza solo, o el que más tiene y cuántos más hacen falta. |
 | `solo 64` | rojo | No alcanza en el hall y el bulk no tiene. El número es lo que hay en el hall. |
-| `no hay` | rojo | No hay nada en las zonas. En el panel se resume: `No hay: 23 materiales`. |
+| `no hay` | rojo | No hay nada en las zonas. En el panel se resume, también en rojo: `No hay: 23 materiales`. |
 | `leyendo` | gris | Todavía no alcanza con lo leído; falta terminar de leer. |
 | `sin leer` | gris | No alcanza con lo leído y quedan chunks que no se pudieron leer. |
 | `recogido` | gris | Ya lo tienes. En el panel la fila desaparece. |
@@ -219,7 +222,7 @@ Líneas sueltas:
 | `En la obra: 10 944 items` | Lo que se está descontando: de cada material, solo lo que hace falta. Solo en el panel. |
 | `· obra` | En el título del HUD de Litematica: se está descontando algo del storage temporal. |
 | `chunks sin leer: 3` | Chunks guardados antes de 1.18 o que no se pudieron leer: hay que entrar una vez en ellos. Solo en el panel. |
-| `Solo se muestran los 2000 contenedores más cercanos` | Hay más contenedores de los que se marcan. Solo en el panel. |
+| `Solo se muestran los 2000 contenedores más cercanos` | Hay más contenedores de hall de los que se marcan. Solo en el panel. |
 
 Una búsqueda admite 512 materiales; si la lista tiene más, se buscan los 512 que más faltan.
 
@@ -231,8 +234,8 @@ Una búsqueda admite 512 materiales; si la lista tiene más, se buscan los 512 q
   está solo en shulkers.
 - `solo 64` no dice en qué hall está; lo marcan las cajas.
 - En una ventana muy pequeña el panel y el HUD de Litematica pueden pisarse. La posición del panel se cambia en Opciones.
-- El descuento compara tu inventario al abrir y al cerrar el contenedor. Con el contenedor abierto, recoger del suelo un
-  item de la lista lo descuenta, y tirar uno que ya llevabas lo vuelve a sumar.
+- El descuento compara tu inventario con el que tenías al abrir el contenedor, 5 veces por segundo mientras está abierto.
+  En ese rato, recoger del suelo un item de la lista lo descuenta, y tirar uno que ya llevabas lo vuelve a sumar.
 - Lo que tiras directamente del cofre al suelo no se descuenta.
 - Morir en ese momento, o cerrar con el inventario lleno y un stack en el cursor, puede contar como sacado.
 - Lo que sacas de un shulker que tú colocaste no se vuelve a descontar, pero después de reconectar ese shulker cuenta

@@ -38,6 +38,17 @@ class ProgressStoreTest {
     }
 
     @Test
+    void deletesOnlyTheOneOfThatServer() throws IOException {
+        var store = new ProgressStore(dir);
+        store.delete("a.net");
+        store.save("a.net", named("casa"));
+        store.save("b.net", named("torre"));
+        store.delete("a.net");
+        assertTrue(store.load("a.net").isEmpty());
+        assertEquals("torre", store.load("b.net").orElseThrow().name());
+    }
+
+    @Test
     void corruptFileLoadsAsEmpty() throws IOException {
         var store = new ProgressStore(dir);
         store.save("a.net", named("casa"));

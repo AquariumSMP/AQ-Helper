@@ -11,7 +11,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.registry.Registries;
 import net.minecraft.screen.slot.Slot;
 
-/** Marks the slots of the open zone container that hold something still needed. */
+/** Marks the slots of the open hall container that hold something still needed. */
 public final class SlotHighlighter {
     private SlotHighlighter() {}
 
@@ -25,7 +25,7 @@ public final class SlotHighlighter {
     private static int[] colors = new int[90];
 
     public static void draw(DrawContext context, Slot slot) {
-        if (!ClientSearch.rendering() || !WithdrawWatcher.zoneContainerOpen()
+        if (!ClientSearch.rendering() || !WithdrawWatcher.hallContainerOpen()
                 || slot.inventory instanceof PlayerInventory) return;
         int id = slot.id;
         if (id >= stacks.length) {

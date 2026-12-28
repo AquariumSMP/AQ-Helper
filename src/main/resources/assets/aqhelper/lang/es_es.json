@@ -36,6 +36,7 @@
   "aqhelper.gui.search": "Buscar en storage",
   "aqhelper.gui.search_short": "Storage",
   "aqhelper.gui.clear_search": "Quitar búsqueda",
+  "aqhelper.gui.remove_list": "Quitar lista",
   "aqhelper.gui.chosen": "Elegidos: %s",
   "aqhelper.gui.item_filter": "Nombre o id del item",
   "aqhelper.msg.no_zones": "No hay zonas registradas. Un op puede crearlas con /aqhelper zonas.",

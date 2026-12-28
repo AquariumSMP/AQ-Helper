@@ -40,6 +40,8 @@ public final class WithdrawWatcher {
     private WithdrawWatcher() {}
 
     private static final int MAX_OPEN_TICKS = 100;
+    /** Counting the shulkers of a full inventory and saving the list is too much for every tick. */
+    private static final int UPDATE_TICKS = 4;
 
     private static final WithdrawTracker TRACKER = new WithdrawTracker();
     private static final PlacedShulkers PLACED = new PlacedShulkers();
@@ -54,13 +56,17 @@ public final class WithdrawWatcher {
     // what was decided for the last container screen: it can be initialised again long after the click
     private static @Nullable Screen screen;
     private static @Nullable ClientPlayerEntity opener;
-    private static boolean inZone;
+    private static boolean inHall;
     private static boolean tracked;
 
     static void register() {
         // after a portal or a respawn the old player would keep its whole world alive
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (opener != null && opener != client.player) forgetWorld();
+            if (TRACKER.isOpen() && client.player != null && client.player.age % UPDATE_TICKS == 0
+                    && client.currentScreen == screen && screen instanceof HandledScreen<?> handled) {
+                update(client, handled.getScreenHandler());
+            }
         });
         UseBlockCallback.EVENT.register((player, world, hand, hit) -> {
             // singleplayer also fires this on the server thread
@@ -100,14 +106,15 @@ public final class WithdrawWatcher {
             ScreenEvents.remove(opened).register(removed -> closed(client, handler));
             if (tracked && !TRACKER.isOpen() && ClientSearch.progress() != null) {
                 // the cursor is not empty when the screen comes back from another mod's one
-                TRACKER.open(InventoryCounts.of(client.player, handler.getCursorStack()));
+                TRACKER.open(ClientSearch.progress(),
+                        InventoryCounts.of(client.player, handler.getCursorStack()));
             }
         });
     }
 
-    /** Whether the screen on display is the one of a container in a zone. */
-    public static boolean zoneContainerOpen() {
-        return inZone && MinecraftClient.getInstance().currentScreen == screen;
+    /** Whether the screen on display is the one of a container in a hall. */
+    public static boolean hallContainerOpen() {
+        return inHall && MinecraftClient.getInstance().currentScreen == screen;
     }
 
     /** The server's blocks are in the world now: a placement it refused is not standing any more. */
@@ -118,6 +125,7 @@ public final class WithdrawWatcher {
             // the site counts it now, so it is no longer taken
             if (list != null && world.getBlockState(entry.getKey()).getBlock() instanceof ShulkerBoxBlock
                     && list.recordContainer(entry.getValue().contents(), Map.of())) {
+                TRACKER.rebase();
                 ClientSearch.progressChanged();
             }
             return true;
@@ -134,17 +142,17 @@ public final class WithdrawWatcher {
         screen = null;
         opener = null;
         usedPos = null;
-        inZone = false;
+        inHall = false;
         tracked = false;
         IN_SITE.clear();
     }
 
     private static void decide(MinecraftClient client, Screen opened) {
         // left open by another screen: its snapshot is not the one of this container
-        TRACKER.close(null, Map.of(), false);
+        TRACKER.close();
         screen = opened;
         opener = client.player;
-        inZone = false;
+        inHall = false;
         tracked = false;
         BlockPos pos = usedPos;
         // one click opens one screen
@@ -158,32 +166,46 @@ public final class WithdrawWatcher {
         // the hoppers of a hall are not counted
         boolean hopper = state.getBlock() instanceof HopperBlock
                 && (isZoned(ClientSites.zones(), dimension, pos)
-                        || ClientState.zones().zoneAt(dimension, pos.getX(), pos.getY(), pos.getZ())
-                                .filter(zone -> zone.type() == ZoneType.BULK).isPresent());
+                        || isIn(ZoneType.BULK, dimension, pos));
         if (!(shulker || hopper || state.getBlock() instanceof ChestBlock
                 || state.getBlock() instanceof BarrelBlock)) return;
-        inZone = isZoned(ClientState.zones(), state, dimension, pos);
-        // a site has no highlighted slots, but what goes in and out of it counts
-        tracked = (inZone || isZoned(ClientSites.zones(), state, dimension, pos))
+        inHall = isIn(ZoneType.HALL, dimension, pos) || isIn(ZoneType.HALL, dimension, otherHalf(state, pos));
+        // bulks and sites have no highlighted slots, but what goes in and out of them counts
+        tracked = (isZoned(ClientState.zones(), state, dimension, pos) || isZoned(ClientSites.zones(), state, dimension, pos))
                 && PLACED.isStorage(dimension, pos.asLong(), shulker);
     }
 
     private static void closed(MinecraftClient client, ScreenHandler handler) {
         if (!TRACKER.isOpen()) return;
+        update(client, handler);
+        TRACKER.close();
+    }
+
+    private static void update(MinecraftClient client, ScreenHandler handler) {
         ClientPlayerEntity player = client.player;
         // on a lost connection the server drops the cursor stack instead of giving it back
         boolean valid = player != null && player == opener && player.isAlive()
                 && player.networkHandler.getConnection().isOpen();
+        if (!valid) return;
         // the server returns the cursor stack to the inventory after the screen is gone
-        Map<String, Long> after = valid ? InventoryCounts.of(player, handler.getCursorStack()) : Map.of();
-        if (TRACKER.close(ClientSearch.progress(), after, valid)) ClientSearch.progressChanged();
+        Map<String, Long> now = InventoryCounts.of(player, handler.getCursorStack());
+        if (TRACKER.update(ClientSearch.progress(), now)) ClientSearch.progressChanged();
     }
 
     /** Either half of a double chest. */
     private static boolean isZoned(ZoneSet zones, BlockState state, String dimension, BlockPos pos) {
-        return isZoned(zones, dimension, pos) || state.getBlock() instanceof ChestBlock
-                && state.get(ChestBlock.CHEST_TYPE) != ChestType.SINGLE
-                && isZoned(zones, dimension, pos.offset(ChestBlock.getFacing(state)));
+        return isZoned(zones, dimension, pos) || isZoned(zones, dimension, otherHalf(state, pos));
+    }
+
+    /** The same position when it is not a double chest. */
+    private static BlockPos otherHalf(BlockState state, BlockPos pos) {
+        return state.getBlock() instanceof ChestBlock && state.get(ChestBlock.CHEST_TYPE) != ChestType.SINGLE
+                ? pos.offset(ChestBlock.getFacing(state)) : pos;
+    }
+
+    private static boolean isIn(ZoneType type, String dimension, BlockPos pos) {
+        return ClientState.zones().zoneAt(dimension, pos.getX(), pos.getY(), pos.getZ())
+                .filter(zone -> zone.type() == type).isPresent();
     }
 
     private static boolean isZoned(ZoneSet zones, String dimension, BlockPos pos) {

@@ -55,6 +55,7 @@ public final class Msg {
     public static final String SEARCH_BUTTON = "aqhelper.gui.search";
     public static final String SEARCH_BUTTON_SHORT = "aqhelper.gui.search_short";
     public static final String CLEAR_SEARCH = "aqhelper.gui.clear_search";
+    public static final String REMOVE_LIST = "aqhelper.gui.remove_list";
     public static final String CHOSEN = "aqhelper.gui.chosen";
     public static final String ITEM_FILTER = "aqhelper.gui.item_filter";
     public static final String NO_ZONES = "aqhelper.msg.no_zones";

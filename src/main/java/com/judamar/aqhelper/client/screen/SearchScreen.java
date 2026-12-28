@@ -79,10 +79,15 @@ final class SearchScreen extends TabScreen {
         int half = (panel - 4) / 2;
         addDrawableChild(ButtonWidget.builder(Text.translatable(Msg.SEARCH_BUTTON), b -> search())
                 .dimensions(left, bottom - 24, half, 20).build());
-        addDrawableChild(ButtonWidget.builder(Text.translatable(Msg.CLEAR_SEARCH), b -> {
-            ClientSearch.endFree();
+        boolean list = ClientSearch.hasSearch() && !ClientSearch.isFree();
+        addDrawableChild(ButtonWidget.builder(Text.translatable(list ? Msg.REMOVE_LIST : Msg.CLEAR_SEARCH), b -> {
+            if (list) {
+                ClientSearch.removeList();
+            } else {
+                ClientSearch.endFree();
+            }
             close();
-        }).dimensions(left + half + 4, bottom - 24, half, 20).build()).active = ClientSearch.isFree();
+        }).dimensions(left + half + 4, bottom - 24, half, 20).build()).active = ClientSearch.hasSearch();
     }
 
     private void search() {
