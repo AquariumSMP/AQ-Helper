@@ -3,6 +3,7 @@ package com.judamar.aqhelper.gametest;
 import com.judamar.aqhelper.common.count.ContainerKey;
 import com.judamar.aqhelper.common.count.ContainerRecord;
 import com.judamar.aqhelper.common.count.ItemCount;
+import com.judamar.aqhelper.common.index.ContainerIndex;
 import com.judamar.aqhelper.common.index.TickBudget;
 import com.judamar.aqhelper.common.model.Box;
 import com.judamar.aqhelper.common.model.Zone;
@@ -275,6 +276,139 @@ public class StorageReaderGameTest implements FabricGameTest {
         });
     }
 
+    // a step that throws is retried ticks later, when the reader has had time: hence the done and ready flags
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_update_new", tickLimit = 200)
+    public void aNewZoneReadsOnlyItsChunks(TestContext context) {
+        BlockPos barrel = place(context, CHEST, Blocks.BARREL.getDefaultState(), new ItemStack(Items.STONE));
+        BlockPos chest = place(context, CHEST.east(2), Blocks.CHEST.getDefaultState(), new ItemStack(Items.STONE));
+        ServerWorld world = context.getWorld();
+        world.setChunkForced(-650, -650, true);
+        BlockPos far = new BlockPos(-650 * 16 + 4, 100, -650 * 16 + 4);
+        world.setBlockState(far, Blocks.BARREL.getDefaultState());
+        container(context, far).setStack(0, new ItemStack(Items.STONE, 7));
+        Zone hall = structure(context, ZoneType.HALL);
+        StorageReader reader = start(context);
+        boolean[] added = {false, false};
+        boolean[] removed = {false, false};
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> {
+                    expect(context, reader, barrel, "minecraft:stone", 1, 0);
+                    expect(context, reader, chest, "minecraft:stone", 1, 0);
+                })
+                .createAndAdd(() -> container(context, chest).setStack(0, ItemStack.EMPTY))
+                .createAndAdd(() -> context.assertTrue(complete(reader) && reader.index().emptied().size() == 1,
+                        "vaciado: " + reader.index().emptied()))
+                .createAndAdd(() -> {
+                    if (!added[0]) {
+                        added[0] = true;
+                        ContainerRecord before = reader.index().get(key(context, barrel));
+                        reader.update(new ZoneSet(List.of(hall, block(context, ZoneType.SITE, far))));
+                        context.assertTrue(complete(reader), "el hall volvió a leerse");
+                        context.assertTrue(reader.index().get(key(context, barrel)) == before, "registro del hall leído");
+                        context.assertTrue(reader.index().emptied().size() == 1, "se olvidó el vaciado");
+                        added[1] = true;
+                    }
+                    context.assertTrue(added[1], "el cambio de zonas no pasó");
+                    expect(context, reader, far, "minecraft:stone", 7, 0);
+                })
+                .createAndAdd(() -> {
+                    if (!removed[0]) {
+                        removed[0] = true;
+                        reader.update(new ZoneSet(List.of(hall)));
+                        context.assertTrue(reader.index().get(key(context, far)) == null, "sigue la obra borrada");
+                        removed[1] = true;
+                    }
+                    context.assertTrue(removed[1], "el borrado no pasó");
+                    world.setChunkForced(-650, -650, false);
+                    reader.stop();
+                })
+                .completeIfSuccessful();
+    }
+
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_update_shared", tickLimit = 200)
+    public void theZoneLeftInASharedChunkKeepsOnlyItsOwn(TestContext context) {
+        ServerWorld world = context.getWorld();
+        world.setChunkForced(-750, -750, true);
+        BlockPos kept = new BlockPos(-750 * 16 + 4, 100, -750 * 16 + 4);
+        BlockPos gone = kept.east(2);
+        for (BlockPos pos : List.of(kept, gone)) {
+            world.setBlockState(pos, Blocks.BARREL.getDefaultState());
+            container(context, pos).setStack(0, new ItemStack(Items.STONE));
+        }
+        Zone hall = block(context, ZoneType.HALL, kept);
+        StorageReader reader = start(context);
+        reader.update(new ZoneSet(List.of(hall, block(context, ZoneType.SITE, gone))));
+        boolean[] removed = {false};
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> {
+                    expect(context, reader, kept, "minecraft:stone", 1, 0);
+                    expect(context, reader, gone, "minecraft:stone", 1, 0);
+                })
+                .createAndAdd(() -> {
+                    if (!removed[0]) {
+                        removed[0] = true;
+                        reader.update(new ZoneSet(List.of(hall)));
+                    }
+                    context.assertTrue(complete(reader), "lectura incompleta");
+                    expect(context, reader, kept, "minecraft:stone", 1, 0);
+                    List<ContainerKey> keys = reader.index().keys(ContainerIndex.chunkOf(key(context, kept)));
+                    context.assertTrue(keys.equals(List.of(key(context, kept))), "índice: " + keys);
+                    world.setChunkForced(-750, -750, false);
+                    reader.stop();
+                })
+                .completeIfSuccessful();
+    }
+
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_update_disk", tickLimit = 20000)
+    public void aSiteOverAnUnloadedChunkIsReadFromDisk(TestContext context) {
+        ServerWorld world = context.getWorld();
+        int cx = -675;
+        int cz = -675;
+        world.getChunk(cx, cz);
+        BlockPos barrel = new BlockPos(cx * 16 + 4, 100, cz * 16 + 4);
+        world.setBlockState(barrel, Blocks.BARREL.getDefaultState());
+        container(context, barrel).setStack(0, new ItemStack(Items.STONE, 16));
+        Zone hall = structure(context, ZoneType.HALL);
+        Zone site = block(context, ZoneType.SITE, barrel);
+        StorageReader reader = start(context);
+        boolean[] added = {false};
+        context.runAtEveryTick(() -> {
+            if (added[0]) context.assertTrue(StorageReader.inMemory(world, cx, cz) == null, "el lector cargó el chunk");
+        });
+        succeedWhen(context, () -> {
+            if (!added[0]) {
+                context.assertTrue(StorageReader.inMemory(world, cx, cz) == null, "el chunk sigue cargado");
+                added[0] = true;
+                reader.update(new ZoneSet(List.of(hall, site)));
+            }
+            expect(context, reader, barrel, "minecraft:stone", 16, 0);
+            reader.stop();
+        });
+    }
+
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_update_hopper")
+    public void hoppersCountInASite(TestContext context) {
+        BlockPos hopper = place(context, CHEST, Blocks.HOPPER.getDefaultState(), new ItemStack(Items.STONE));
+        StorageReader reader = start(context, ZoneType.SITE);
+        succeedWhen(context, () -> {
+            expect(context, reader, hopper, "minecraft:stone", 1, 0);
+            reader.stop();
+        });
+    }
+
+    private static Zone block(TestContext context, ZoneType type, BlockPos pos) {
+        return new Zone(type.name(), type, context.getWorld().getRegistryKey().getValue().toString(),
+                List.of(Box.of(pos.getX(), pos.getY(), pos.getZ(), pos.getX(), pos.getY(), pos.getZ())));
+    }
+
+    /** A zone that covers this test's structure. */
+    private static Zone structure(TestContext context, ZoneType type) {
+        BlockPos from = context.getAbsolutePos(BlockPos.ORIGIN);
+        BlockPos to = context.getAbsolutePos(new BlockPos(7, 7, 7));
+        return new Zone("Prueba", type, context.getWorld().getRegistryKey().getValue().toString(),
+                List.of(Box.of(from.getX(), from.getY(), from.getZ(), to.getX(), to.getY(), to.getZ())));
+    }
+
     /** Retries every tick until it stops throwing; TestContext.addFinalTask demands success on tick 0. */
     private static void succeedWhen(TestContext context, Runnable check) {
         context.createTimedTaskRunner().createAndAdd(check).completeIfSuccessful();
@@ -308,12 +442,9 @@ public class StorageReaderGameTest implements FabricGameTest {
 
     private static StorageReader start(TestContext context, ZoneType type, TickBudget budget) {
         BlockPos from = context.getAbsolutePos(BlockPos.ORIGIN);
-        BlockPos to = context.getAbsolutePos(new BlockPos(7, 7, 7));
         String dimension = context.getWorld().getRegistryKey().getValue().toString();
         StorageReader reader = new StorageReader(context.getWorld().getServer());
-        reader.start(new ZoneSet(List.of(new Zone("Prueba", type, dimension, List.of(
-                Box.of(from.getX(), from.getY(), from.getZ(), to.getX(), to.getY(), to.getZ()))))),
-                dimension, from.getX(), from.getZ());
+        reader.start(new ZoneSet(List.of(structure(context, type))), dimension, from.getX(), from.getZ());
         context.runAtEveryTick(() -> {
             budget.start();
             reader.tick(budget);

@@ -21,6 +21,7 @@ dependencies {
 
     modCompileOnly 'maven.modrinth:malilib:V7yLDtJV'     // 0.16.3
     modCompileOnly 'maven.modrinth:litematica:1ZTpW1lr'  // 0.15.4
+    modCompileOnly 'maven.modrinth:syncmatica:JxB3gBzc'  // 1.20.1-0.3.11
     modLocalRuntime 'maven.modrinth:malilib:V7yLDtJV'
     modLocalRuntime 'maven.modrinth:litematica:1ZTpW1lr'
 

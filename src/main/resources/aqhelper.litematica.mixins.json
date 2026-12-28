@@ -3,6 +3,7 @@
   "package": "com.judamar.aqhelper.client.litematica.mixin",
   "compatibilityLevel": "JAVA_17",
   "plugin": "com.judamar.aqhelper.client.litematica.LitematicaMixinPlugin",
-  "client": ["GuiBaseAccessor", "GuiMaterialListMixin", "MaterialListHudRendererMixin"],
+  "client": ["GuiBaseAccessor", "GuiMaterialListMixin", "MaterialListHudRendererMixin",
+    "MaterialListBaseMixin", "MaterialListPlacementAccessor", "MaterialListUtilsMixin"],
   "injectors": { "defaultRequire": 0 }
 }

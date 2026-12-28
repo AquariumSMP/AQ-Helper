@@ -1,5 +1,7 @@
 package com.judamar.aqhelper.common.model;
 
+import java.util.Locale;
+
 /** Translation keys (assets/aqhelper/lang/es_es.json). */
 public final class Msg {
     private Msg() {}
@@ -19,6 +21,17 @@ public final class Msg {
     public static final String SAVE_FAILED = "aqhelper.error.save_failed";
     public static final String ZONE_CREATED = "aqhelper.msg.zone_created";
     public static final String ZONE_DELETED = "aqhelper.msg.zone_deleted";
+
+    public static final String SITE_TOO_BIG = "aqhelper.error.site_too_big";
+    public static final String SITE_TOO_FAR = "aqhelper.error.site_too_far";
+    public static final String SITE_EXISTS = "aqhelper.error.site_exists";
+    public static final String TOO_MANY_SITES = "aqhelper.error.too_many_sites";
+    public static final String SITE_OVERLAPS = "aqhelper.error.site_overlaps";
+    public static final String SITE_NOT_FOUND = "aqhelper.error.site_not_found";
+    public static final String SITE_NOT_OWNER = "aqhelper.error.site_not_owner";
+    public static final String SITE_TOO_SOON = "aqhelper.error.site_too_soon";
+    public static final String SITE_CREATED = "aqhelper.msg.site_created";
+    public static final String SITE_DELETED = "aqhelper.msg.site_deleted";
 
     public static final String ZONES_TITLE = "aqhelper.gui.zones";
     public static final String ZONE_NAME = "aqhelper.gui.zone_name";
@@ -47,6 +60,7 @@ public final class Msg {
     public static final String NO_ZONES = "aqhelper.msg.no_zones";
     public static final String NOTHING_MISSING = "aqhelper.msg.nothing_missing";
     public static final String LIST_TRUNCATED = "aqhelper.msg.list_truncated";
+    public static final String ASK_FIRST = "aqhelper.msg.ask_first";
 
     public static final String HUD_CHEST = "aqhelper.hud.chest";
     public static final String HUD_CHESTS = "aqhelper.hud.chests";
@@ -57,6 +71,9 @@ public final class Msg {
     public static final String HUD_NONE = "aqhelper.hud.none";
     public static final String HUD_READING = "aqhelper.hud.reading";
     public static final String HUD_PICKED = "aqhelper.hud.picked";
+    public static final String HUD_IN_SITE = "aqhelper.hud.in_site";
+    public static final String HUD_SITE = "aqhelper.hud.site";
+    public static final String HUD_SITE_TITLE = "aqhelper.hud.site_title";
     public static final String HUD_NONE_ONE = "aqhelper.hud.none_one";
     public static final String HUD_NONE_MANY = "aqhelper.hud.none_many";
     public static final String HUD_UNREADABLE = "aqhelper.hud.unreadable";
@@ -85,6 +102,14 @@ public final class Msg {
     public static final String POSITION_BOTTOM_RIGHT = "aqhelper.option.position.bottom_right";
 
     public static final String TAB_COUNT = "aqhelper.tab.count";
+    public static final String TAB_SITES = "aqhelper.tab.sites";
+    public static final String SITE_CREATE = "aqhelper.site.create";
+    public static final String SITE_PLACEMENT = "aqhelper.site.placement";
+    public static final String SITE_NO_PLACEMENT = "aqhelper.site.no_placement";
+    public static final String SITE_NOT_SHARED = "aqhelper.site.not_shared";
+    public static final String SITE_NEEDS_SERVER = "aqhelper.site.needs_server";
+    public static final String SITE_DELETE_TITLE = "aqhelper.site.delete_title";
+    public static final String SITE_DELETE_INFO = "aqhelper.site.delete_info";
     public static final String COUNT_NEEDS_SERVER = "aqhelper.count.needs_server";
     public static final String COUNT_RUNNING = "aqhelper.count.running";
     public static final String COUNT_FAILED = "aqhelper.count.failed";
@@ -100,4 +125,9 @@ public final class Msg {
     public static final String COUNT_STACKS = "aqhelper.count.stacks";
     public static final String COUNT_MISSING_ONE = "aqhelper.count.missing_one";
     public static final String COUNT_MISSING = "aqhelper.count.missing";
+
+    /** 10944 -> "10 944". */
+    public static String number(long n) {
+        return String.format(Locale.ROOT, "%,d", n).replace(',', ' ');
+    }
 }

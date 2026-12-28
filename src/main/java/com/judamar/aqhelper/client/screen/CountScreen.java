@@ -7,7 +7,6 @@ import com.judamar.aqhelper.common.model.Msg;
 import com.judamar.aqhelper.common.net.CountPackets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.widget.ButtonWidget;
@@ -69,7 +68,7 @@ final class CountScreen extends TabScreen {
             String name = ClientSearch.isAir(item) ? entry.id() : stack.getName().getString();
             // a shulker box does not fit in another
             String space = item.canBeNested() ? space(PackedSize.of(entry.amount(), item.getMaxCount())) : "";
-            Line line = new Line(stack, name, number(entry.amount()), space);
+            Line line = new Line(stack, name, Msg.number(entry.amount()), space);
             lines.add(line);
             amountWidth = Math.max(amountWidth, textRenderer.getWidth(line.amount()));
             spaceWidth = Math.max(spaceWidth, textRenderer.getWidth(line.space()));
@@ -95,11 +94,7 @@ final class CountScreen extends TabScreen {
     }
 
     private static String counted(String one, String many, long n) {
-        return (n == 1 ? Text.translatable(one) : Text.translatable(many, number(n))).getString();
-    }
-
-    private static String number(long n) {
-        return String.format(Locale.ROOT, "%,d", n).replace(',', ' ');
+        return (n == 1 ? Text.translatable(one) : Text.translatable(many, Msg.number(n))).getString();
     }
 
     @Override

@@ -1,8 +1,12 @@
 package com.judamar.aqhelper.client;
 
+import com.judamar.aqhelper.client.mixin.ClientWorldAccessor;
+import com.judamar.aqhelper.common.model.ZoneSet;
 import com.judamar.aqhelper.common.model.ZoneType;
 import com.judamar.aqhelper.common.search.PlacedShulkers;
+import com.judamar.aqhelper.common.search.SearchProgress;
 import com.judamar.aqhelper.common.search.WithdrawTracker;
+import java.util.HashMap;
 import java.util.Map;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
@@ -18,6 +22,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.world.ClientWorld;
 import net.minecraft.item.BlockItem;
 import net.minecraft.item.ItemPlacementContext;
 import net.minecraft.item.ItemStack;
@@ -38,6 +43,10 @@ public final class WithdrawWatcher {
 
     private static final WithdrawTracker TRACKER = new WithdrawTracker();
     private static final PlacedShulkers PLACED = new PlacedShulkers();
+    /** Shulker boxes put down in a site, until the server answers for them. */
+    private static final Map<BlockPos, Placed> IN_SITE = new HashMap<>();
+
+    private record Placed(int sequence, Map<String, Long> contents) {}
 
     private static @Nullable BlockPos usedPos;
     private static int usedAge;
@@ -61,7 +70,16 @@ public final class WithdrawWatcher {
             ItemStack stack = player.getStackInHand(hand);
             if (stack.getItem() instanceof BlockItem item && item.getBlock() instanceof ShulkerBoxBlock) {
                 ItemPlacementContext placement = new ItemPlacementContext(player, hand, stack, hit);
-                if (placement.canPlace()) PLACED.add(dimension(world), placement.getBlockPos().asLong());
+                if (placement.canPlace()) {
+                    BlockPos pos = placement.getBlockPos().toImmutable();
+                    if (isZoned(ClientSites.zones(), dimension(world), pos)) {
+                        // the interaction this click is about to send takes the next sequence
+                        int sequence = ((ClientWorldAccessor) world).aqhelper$pendingUpdates().getSequence() + 1;
+                        IN_SITE.put(pos, new Placed(sequence, InventoryCounts.ofOne(stack)));
+                    } else {
+                        PLACED.add(dimension(world), pos.asLong());
+                    }
+                }
             }
             return ActionResult.PASS;
         });
@@ -92,8 +110,23 @@ public final class WithdrawWatcher {
         return inZone && MinecraftClient.getInstance().currentScreen == screen;
     }
 
+    /** The server's blocks are in the world now: a placement it refused is not standing any more. */
+    public static void acknowledged(ClientWorld world, int sequence) {
+        IN_SITE.entrySet().removeIf(entry -> {
+            if (entry.getValue().sequence() > sequence) return false;
+            SearchProgress list = ClientSearch.progress();
+            // the site counts it now, so it is no longer taken
+            if (list != null && world.getBlockState(entry.getKey()).getBlock() instanceof ShulkerBoxBlock
+                    && list.recordContainer(entry.getValue().contents(), Map.of())) {
+                ClientSearch.progressChanged();
+            }
+            return true;
+        });
+    }
+
     static void forgetPlaced() {
         PLACED.clear();
+        IN_SITE.clear();
     }
 
     /** Lets go of the screen and the player, which hold the world they belong to. */
@@ -103,6 +136,7 @@ public final class WithdrawWatcher {
         usedPos = null;
         inZone = false;
         tracked = false;
+        IN_SITE.clear();
     }
 
     private static void decide(MinecraftClient client, Screen opened) {
@@ -123,14 +157,15 @@ public final class WithdrawWatcher {
         String dimension = dimension(world);
         // the hoppers of a hall are not counted
         boolean hopper = state.getBlock() instanceof HopperBlock
-                && ClientState.zones().zoneAt(dimension, pos.getX(), pos.getY(), pos.getZ())
-                        .filter(zone -> zone.type() == ZoneType.BULK).isPresent();
+                && (isZoned(ClientSites.zones(), dimension, pos)
+                        || ClientState.zones().zoneAt(dimension, pos.getX(), pos.getY(), pos.getZ())
+                                .filter(zone -> zone.type() == ZoneType.BULK).isPresent());
         if (!(shulker || hopper || state.getBlock() instanceof ChestBlock
                 || state.getBlock() instanceof BarrelBlock)) return;
-        inZone = isZoned(dimension, pos) || state.getBlock() instanceof ChestBlock
-                && state.get(ChestBlock.CHEST_TYPE) != ChestType.SINGLE
-                && isZoned(dimension, pos.offset(ChestBlock.getFacing(state)));
-        tracked = inZone && PLACED.isStorage(dimension, pos.asLong(), shulker);
+        inZone = isZoned(ClientState.zones(), state, dimension, pos);
+        // a site has no highlighted slots, but what goes in and out of it counts
+        tracked = (inZone || isZoned(ClientSites.zones(), state, dimension, pos))
+                && PLACED.isStorage(dimension, pos.asLong(), shulker);
     }
 
     private static void closed(MinecraftClient client, ScreenHandler handler) {
@@ -144,8 +179,15 @@ public final class WithdrawWatcher {
         if (TRACKER.close(ClientSearch.progress(), after, valid)) ClientSearch.progressChanged();
     }
 
-    private static boolean isZoned(String dimension, BlockPos pos) {
-        return ClientState.zones().zoneAt(dimension, pos.getX(), pos.getY(), pos.getZ()).isPresent();
+    /** Either half of a double chest. */
+    private static boolean isZoned(ZoneSet zones, BlockState state, String dimension, BlockPos pos) {
+        return isZoned(zones, dimension, pos) || state.getBlock() instanceof ChestBlock
+                && state.get(ChestBlock.CHEST_TYPE) != ChestType.SINGLE
+                && isZoned(zones, dimension, pos.offset(ChestBlock.getFacing(state)));
+    }
+
+    private static boolean isZoned(ZoneSet zones, String dimension, BlockPos pos) {
+        return zones.zoneAt(dimension, pos.getX(), pos.getY(), pos.getZ()).isPresent();
     }
 
     private static String dimension(World world) {

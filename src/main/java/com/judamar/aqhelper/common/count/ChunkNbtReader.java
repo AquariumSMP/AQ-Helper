@@ -18,7 +18,7 @@ import net.minecraft.util.math.MathHelper;
 public final class ChunkNbtReader {
     public static final Set<String> CONTAINERS = Set.of(
             "minecraft:chest", "minecraft:trapped_chest", "minecraft:barrel", "minecraft:shulker_box");
-    /** Only in a bulk: in a hall, the items its filters hold would give false results. */
+    /** Not in a hall: the items its filters hold would give false results. */
     private static final String HOPPER = "minecraft:hopper";
 
     private ChunkNbtReader() {}

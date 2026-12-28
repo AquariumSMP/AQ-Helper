@@ -6,6 +6,7 @@ import static net.minecraft.util.Formatting.GREEN;
 import static net.minecraft.util.Formatting.RED;
 import static net.minecraft.util.Formatting.YELLOW;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.judamar.aqhelper.common.index.Progress;
@@ -42,6 +43,11 @@ class HudRowsTest {
             List<ResultPacket.Total> totals) {
         return new ResultPacket(1, "minecraft:overworld", false, FULL, bulkRead, hallNames, bulkNames, totals,
                 List.of());
+    }
+
+    private static ResultPacket withSite(Progress siteRead, ResultPacket.Total total) {
+        return new ResultPacket(1, "minecraft:overworld", false, FULL, FULL, List.of("Norte"), List.of("bulk"),
+                List.of(total), List.of(), new ResultPacket.SiteStock(siteRead, List.of(0L)));
     }
 
     private static ResultPacket.Total total(long loose, long nested, long bulk, int containers, long... perHall) {
@@ -131,6 +137,38 @@ class HudRowsTest {
     }
 
     @Test
+    void whatTheSiteCoversHasItsOwnText() {
+        var covered = new Status(Group.DONE, GRAY, Msg.HUD_IN_SITE, List.of());
+        var p = progress(STONE, 128);
+        p.setSite(List.of(128L));
+        assertEquals(covered, HudRows.states(p, null).get(STONE));
+        assertTrue(HudRows.list(p, null).rows().isEmpty());
+        p.recordContainer(Map.of(), Map.of(STONE, 64L));
+        p.setSite(List.of(64L));
+        assertEquals(covered, HudRows.states(p, null).get(STONE));
+        p.recordContainer(Map.of(), Map.of(STONE, 64L));
+        assertEquals(Msg.HUD_PICKED, HudRows.states(p, null).get(STONE).key());
+    }
+
+    @Test
+    void percentWaitsForTheSite() {
+        var total = total(0, 0, 0, 0);
+        assertEquals(66, HudRows.readPercent(withSite(new Progress(4, 0, 0), total)));
+        assertEquals(100, HudRows.readPercent(withSite(FULL, total)));
+    }
+
+    @Test
+    void theReminderCountsTheSiteAndWaitsForIt() {
+        var total = total(64, 0, 0, 1, 64);
+        var p = progress(STONE, 128);
+        assertFalse(HudRows.lacksSome(p, withSite(new Progress(4, 2, 0), total)));
+        p.setSite(List.of(64L));
+        assertFalse(HudRows.lacksSome(p, withSite(FULL, total)));
+        p.setSite(List.of(63L));
+        assertTrue(HudRows.lacksSome(p, withSite(FULL, total)));
+    }
+
+    @Test
     void withoutResultsEverythingIsReading() {
         var rows = HudRows.list(progress(STONE, 128), null).rows();
         assertEquals(new Status(Group.UNREAD, GRAY, Msg.HUD_READING, List.of()), rows.get(0).status());
@@ -195,5 +233,20 @@ class HudRowsTest {
     private static ResultPacket percent(Progress hallRead) {
         return new ResultPacket(1, "minecraft:overworld", false, hallRead, FULL, List.of(), List.of(), List.of(),
                 List.of());
+    }
+
+    @Test
+    void theStorageLacksWhatHallsAndBulksDoNotCoverTogether() {
+        assertTrue(lacks(total(0, 0, 0, 0), FULL));
+        assertTrue(lacks(total(64, 0, 0, 1, 64), FULL));
+        assertTrue(lacks(total(64, 0, 63, 1, 64), FULL));
+        assertFalse(lacks(total(32, 32, 64, 1, 64), FULL));
+        // not known yet, or not at all
+        assertFalse(lacks(total(0, 0, 0, 0), new Progress(4, 2, 0)));
+        assertFalse(lacks(total(0, 0, 0, 0), new Progress(4, 3, 1)));
+    }
+
+    private static boolean lacks(ResultPacket.Total total, Progress bulkRead) {
+        return HudRows.lacksSome(progress(STONE, 128), result(List.of("Norte"), bulkRead, List.of(total)));
     }
 }

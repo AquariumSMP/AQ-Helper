@@ -156,13 +156,7 @@ public final class StorageReader {
         reset();
         zones = zoneSet;
         progress = new ReadProgress(zones.chunks());
-        for (ChunkKey chunk : zones.chunks().keySet()) {
-            Identifier id = Identifier.tryParse(chunk.dimension());
-            if (id == null) continue;
-            zoneChunks.computeIfAbsent(RegistryKey.of(RegistryKeys.WORLD, id),
-                            k -> new ZoneChunks(chunk.dimension(), new LongOpenHashSet()))
-                    .chunks().add(ChunkPos.toLong(chunk.x(), chunk.z()));
-        }
+        zones.chunks().keySet().forEach(this::track);
         pending = sorted(zones.chunks().keySet(), nearest);
         // any of them may have been unloaded just before, with its save still on the way
         pending.forEach(chunk -> unloadedAt.put(chunk, 0));
@@ -172,6 +166,58 @@ public final class StorageReader {
     public void stop() {
         if (active == this) active = null;
         reset();
+    }
+
+    /** Reads again only the chunks of the zones that came or went. Nothing on a stopped reader. */
+    public void update(ZoneSet next) {
+        if (active != this) return;
+        Set<Zone> changed = new HashSet<>(zones.zones());
+        for (Zone zone : next.zones()) {
+            if (!changed.remove(zone)) changed.add(zone);
+        }
+        Set<ChunkKey> chunks = new ZoneSet(List.copyOf(changed)).chunks().keySet();
+        Map<ChunkKey, Set<ZoneType>> before = zones.chunks();
+        zones = next;
+        progress = new ReadProgress(next.chunks(), progress, chunks);
+        for (ChunkKey chunk : chunks) {
+            // whatever is on its way was filtered with the old zones
+            newRequest(chunk);
+            pending.remove(chunk);
+            unqueueDisk(chunk);
+            fromDisk.remove(chunk);
+            Set<ContainerKey> marks = marked.remove(chunk);
+            if (marks != null) {
+                dirty.removeAll(marks);
+                dirtyQueue.removeAll(marks);
+            }
+            if (!next.chunks().containsKey(chunk)) {
+                untrack(chunk);
+                index.drop(chunk);
+                continue;
+            }
+            if (!before.containsKey(chunk)) {
+                track(chunk);
+                // as in start: it may have been unloaded just before
+                unloadedAt.remove(chunk);
+                unloadedAt.put(chunk, ticks);
+            }
+            pending.add(chunk);
+        }
+    }
+
+    private void track(ChunkKey chunk) {
+        Identifier id = Identifier.tryParse(chunk.dimension());
+        if (id == null) return;
+        zoneChunks.computeIfAbsent(RegistryKey.of(RegistryKeys.WORLD, id),
+                        k -> new ZoneChunks(chunk.dimension(), new LongOpenHashSet()))
+                .chunks().add(ChunkPos.toLong(chunk.x(), chunk.z()));
+    }
+
+    private void untrack(ChunkKey chunk) {
+        Identifier id = Identifier.tryParse(chunk.dimension());
+        if (id == null) return;
+        ZoneChunks zone = zoneChunks.get(RegistryKey.of(RegistryKeys.WORLD, id));
+        if (zone != null) zone.chunks().remove(ChunkPos.toLong(chunk.x(), chunk.z()));
     }
 
     public ContainerIndex index() {
@@ -437,13 +483,16 @@ public final class StorageReader {
 
     private void read(ContainerKey key, WorldChunk chunk) {
         BlockPos pos = BlockPos.fromLong(key.pos());
-        // outside the zones nothing is ever indexed
         Optional<Zone> zone = zones.zoneAt(key.dimension(), pos.getX(), pos.getY(), pos.getZ());
-        if (zone.isEmpty()) return;
+        if (zone.isEmpty()) {
+            // the chunk may be shared with a zone that is gone
+            index.remove(key);
+            return;
+        }
         BlockEntity entity = chunk.getBlockEntity(pos);
-        // hoppers only in a bulk: in a hall, the items its filters hold would give false results
+        // no hoppers in a hall: the items its filters hold would give false results
         if (entity == null || !isContainer(entity)
-                && !(entity.getType() == BlockEntityType.HOPPER && zone.get().type() == ZoneType.BULK)) {
+                && !(entity.getType() == BlockEntityType.HOPPER && zone.get().type() != ZoneType.HALL)) {
             index.remove(key);
             forget(key);
             // the other half of a broken chest, even of an empty one, is not marked dirty by the game

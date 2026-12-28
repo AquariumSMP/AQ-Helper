@@ -26,4 +26,10 @@ public final class Protocol {
     public static final Identifier COUNT_START = new Identifier("aqhelper", "count_start");
     /** Server -> client, see {@link CountPackets.Result}. */
     public static final Identifier COUNT_RESULT = new Identifier("aqhelper", "count_result");
+    /** Client -> server, see {@link SitePackets.Create}. */
+    public static final Identifier SITE_CREATE = new Identifier("aqhelper", "site_create");
+    /** Client -> server: the site id. */
+    public static final Identifier SITE_DELETE = new Identifier("aqhelper", "site_delete");
+    /** Server -> client: the whole site list. */
+    public static final Identifier SITES = new Identifier("aqhelper", "sites");
 }

@@ -5,6 +5,7 @@ import com.judamar.aqhelper.common.PerfLog;
 import com.judamar.aqhelper.common.count.ContainerRecord;
 import com.judamar.aqhelper.common.index.Progress;
 import com.judamar.aqhelper.common.index.TickBudget;
+import com.judamar.aqhelper.common.model.ChunkKey;
 import com.judamar.aqhelper.common.model.ZoneSet;
 import com.judamar.aqhelper.common.model.ZoneType;
 import com.judamar.aqhelper.common.net.Protocol;
@@ -51,6 +52,8 @@ public final class SearchManager {
     private static final class Search {
         final int searchId;
         final List<String> ids;
+        /** The name of the site of its litematica; it may not exist. */
+        final @Nullable String site;
         @Nullable ResultPacket sent;
         boolean built;
         boolean failureLogged;
@@ -62,9 +65,10 @@ public final class SearchManager {
         double y;
         double z;
 
-        Search(int searchId, List<String> ids) {
+        Search(int searchId, List<String> ids, @Nullable String site) {
             this.searchId = searchId;
             this.ids = ids;
+            this.site = site;
         }
     }
 
@@ -130,21 +134,15 @@ public final class SearchManager {
     }
 
     public void zonesChanged() {
-        if (searching.isEmpty()) {
-            // what was read belongs to the old zones
-            if (paused) dropReader();
-            return;
-        }
         for (UUID id : searching) {
             Client client = clients.get(id);
-            Search search = new Search(client.search.searchId, client.search.ids);
+            Search search = new Search(client.search.searchId, client.search.ids, client.search.site);
             search.sent = client.search.sent;
             search.failureLogged = client.search.failureLogged;
             client.search = search;
         }
-        reader.stop();
-        // the first one may have just left
-        searching.stream().map(players).filter(Objects::nonNull).findFirst().ifPresent(this::startReader);
+        // a paused reader too: its index must not keep what is in no zone any more
+        reader.update(zones.get());
     }
 
     /** No search to run or to begin; the reader may still be paused. */
@@ -215,7 +213,7 @@ public final class SearchManager {
             }
             ids.add(Registries.ITEM.getId(item).toString());
         }
-        client.search = new Search(packet.searchId(), ids);
+        client.search = new Search(packet.searchId(), ids, Objects.toString(packet.site(), null));
         searching.add(id);
         paused = false;
         // on a paused reader this resumes it, with its index
@@ -276,6 +274,8 @@ public final class SearchManager {
         ZoneSet zoneSet = zones.get();
         Progress hall = reader.progress().of(ZoneType.HALL);
         Progress bulk = reader.progress().of(ZoneType.BULK);
+        Set<ChunkKey> siteChunks = search.site == null ? null : zoneSet.siteChunks(search.site);
+        Progress siteRead = siteChunks == null ? null : reader.progress().of(siteChunks);
         String dimension = search.dimension;
         double x = search.x;
         double y = search.y;
@@ -283,7 +283,7 @@ public final class SearchManager {
         ResultPacket sent = search.sent;
         CompletableFuture.supplyAsync(() -> {
             ResultPacket result = ResultsBuilder.build(search.searchId, search.ids, records, emptied, zoneSet,
-                    hall, bulk, dimension, x, y, z);
+                    hall, bulk, search.site, siteRead, dimension, x, y, z);
             if (result.equals(sent)) return new Built(result, null);
             PacketByteBuf buf = PacketByteBufs.create();
             result.write(buf);

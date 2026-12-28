@@ -21,7 +21,7 @@ import org.jetbrains.annotations.Nullable;
 public final class ContainerIndex {
     private final Map<ChunkKey, Map<ContainerKey, ContainerRecord>> chunks = new HashMap<>();
     /** Containers that are empty now, with what they held last. No key is in both maps. */
-    // shortcut: in memory only, lost when the reader stops (restart, zone change, a minute without searches);
+    // shortcut: in memory only, lost when the reader stops (restart, a minute without searches);
     // save it if that matters
     private final Map<ChunkKey, Map<ContainerKey, ContainerRecord>> emptied = new HashMap<>();
     private List<ContainerRecord> snapshot;
@@ -70,6 +70,15 @@ public final class ContainerIndex {
     public void remove(ContainerKey key) {
         if (take(chunks, key) != null) size--;
         else if (take(emptied, key) == null) return;
+        changed();
+    }
+
+    /** The chunk is in no zone any more. Forgets the emptied ones too, in constant time. */
+    public void drop(ChunkKey chunk) {
+        Map<ContainerKey, ContainerRecord> old = chunks.remove(chunk);
+        Map<ContainerKey, ContainerRecord> gone = emptied.remove(chunk);
+        if (old == null && gone == null) return;
+        if (old != null) size -= old.size();
         changed();
     }
 

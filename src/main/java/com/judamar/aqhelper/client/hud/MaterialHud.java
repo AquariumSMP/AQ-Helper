@@ -151,8 +151,13 @@ public final class MaterialHud {
         if (result != null) {
             int percent = HudRows.readPercent(result);
             if (percent < 100) line(font, text(Msg.HUD_PROGRESS, percent));
-            int unreadable = result.hall().unreadable() + result.bulk().unreadable();
+            int unreadable = HudRows.read(result).unreadable();
             if (unreadable > 0) line(font, text(Msg.HUD_UNREADABLE, unreadable));
+        }
+        long discount = free ? 0 : ClientSearch.progress().discount();
+        if (discount > 0) {
+            String items = discount == 1 ? text(Msg.COUNT_ITEM) : text(Msg.COUNT_ITEMS, Msg.number(discount));
+            line(font, text(Msg.HUD_SITE, items));
         }
 
         HudRows.Panel panel = free ? HudRows.free(ClientSearch.ids(), result)

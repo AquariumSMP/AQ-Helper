@@ -18,8 +18,35 @@ class ZoneSetTest {
     @Test void otherDimensionIsOutside() { assertTrue(set.zoneAt("minecraft:the_nether", 20, 5, 5).isEmpty()); }
 
     @Test void sharedChunkHasBothTypes() {
-        assertEquals(EnumSet.allOf(ZoneType.class), set.chunks().get(new ChunkKey(OW, 1, 0)));
+        assertEquals(EnumSet.of(ZoneType.HALL, ZoneType.BULK), set.chunks().get(new ChunkKey(OW, 1, 0)));
         assertEquals(3, set.chunks().size());
+    }
+
+    @Test void joiningIsTheSameAsBuildingTogether() {
+        List<Zone> all = List.of(new Zone("Granja", ZoneType.BULK, OW, List.of(Box.of(16, 0, 0, 47, 10, 15))),
+                new Zone("Norte", ZoneType.HALL, OW, List.of(Box.of(0, 0, 0, 31, 10, 15))),
+                new Zone("a", ZoneType.SITE, OW, List.of(Box.of(20, 0, 0, 70, 10, 15))));
+        ZoneSet joined = ZoneSet.join(all.stream().map(zone -> new ZoneSet(List.of(zone))).toList());
+        ZoneSet together = new ZoneSet(all);
+        assertEquals(together.zones(), joined.zones());
+        assertEquals(together.chunks(), joined.chunks());
+        assertEquals(together.siteChunks("a"), joined.siteChunks("a"));
+        assertEquals(4, joined.siteChunks("a").size());
+        assertNull(joined.siteChunks("b"));
+    }
+
+    @Test void aHallWinsOverASite() {
+        ZoneSet zones = new ZoneSet(List.of(new Zone("a", ZoneType.SITE, OW, List.of(Box.of(0, 0, 0, 5, 5, 5))),
+                new Zone("Norte", ZoneType.HALL, OW, List.of(Box.of(0, 0, 0, 5, 5, 5)))));
+        assertEquals("Norte", zones.zoneAt(OW, 1, 1, 1).orElseThrow().name());
+    }
+
+    @Test void boxesThatOnlyTouchDoNotIntersect() {
+        Box box = Box.of(0, 0, 0, 5, 5, 5);
+        Box beside = Box.of(6, 0, 0, 9, 5, 5);
+        Box corner = Box.of(5, 5, 5, 9, 9, 9);
+        assertFalse(box.intersects(beside) || beside.intersects(box));
+        assertTrue(box.intersects(corner) && corner.intersects(box));
     }
 
     @Test void boxIsNormalizedAndIncludesItsEnds() {

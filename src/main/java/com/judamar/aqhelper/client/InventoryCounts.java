@@ -24,6 +24,17 @@ public final class InventoryCounts {
             add(counter, inventory.getStack(i));
         }
         add(counter, held);
+        return totals(counter);
+    }
+
+    /** One of these stacks and what is inside it. */
+    static Map<String, Long> ofOne(ItemStack stack) {
+        ItemCounter counter = new ItemCounter();
+        add(counter, stack.copyWithCount(1));
+        return totals(counter);
+    }
+
+    private static Map<String, Long> totals(ItemCounter counter) {
         Map<String, Long> counts = new HashMap<>();
         counter.result().forEach((id, count) -> counts.put(id, count.total()));
         return counts;

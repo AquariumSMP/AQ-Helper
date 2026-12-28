@@ -452,6 +452,100 @@ public class StaleDataGameTest implements FabricGameTest {
                 .completeIfSuccessful();
     }
 
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_update_flight", tickLimit = 200)
+    public void aDeletedZoneWithABatchInFlightKeepsNothingOfIt(TestContext context) {
+        Barrel barrel = new Barrel(context, 3700);
+        Gate gate = new Gate();
+        barrel.entity().setStack(1, gate.shulker());
+        boolean[] done = {false};
+        boolean[] ready = {false};
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> {
+                    if (!done[0]) {
+                        done[0] = true;
+                        barrel.tickUntil(gate::entered);
+                        barrel.reader.update(ZoneSet.EMPTY);
+                        gate.open();
+                        barrel.settle();
+                        context.assertTrue(barrel.record() == null, "entró algo de la zona borrada: " + barrel.record());
+                        context.assertTrue(barrel.reader.progress().of(ZoneType.BULK).total() == 0, "queda progreso");
+                        barrel.reader.update(barrel.zones(barrel.pos));
+                        barrel.tickUntil(barrel::complete);
+                        barrel.expect(1);
+                        ready[0] = true;
+                    }
+                    context.assertTrue(ready[0], "el montaje no terminó");
+                    barrel.close();
+                })
+                .completeIfSuccessful();
+    }
+
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_update_marked", tickLimit = 200)
+    public void aChangeMarkedBeforeTheZoneWentIsForgotten(TestContext context) {
+        Barrel barrel = new Barrel(context, 3900);
+        boolean[] done = {false};
+        boolean[] ready = {false};
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> barrel.expect(1))
+                .createAndAdd(() -> {
+                    if (!done[0]) {
+                        done[0] = true;
+                        barrel.entity().setStack(0, new ItemStack(Items.STONE, 64));
+                        barrel.reader.update(ZoneSet.EMPTY);
+                        barrel.unload();
+                        for (int i = 0; i < StorageReader.UNLOAD_WAIT + StorageReader.DIRTY_INTERVAL; i++) {
+                            barrel.tickReader();
+                            context.assertTrue(barrel.diskReads() == 0, "leyó del disco fuera de las zonas");
+                        }
+                        context.assertTrue(barrel.reader.index().snapshot().isEmpty(), "el índice no está vacío");
+                        ready[0] = true;
+                    }
+                    context.assertTrue(ready[0], "el montaje no terminó");
+                    barrel.close();
+                })
+                .completeIfSuccessful();
+    }
+
+    // beyond the plan: a chunk that leaves and comes back while its old disk read is in flight
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_update_back", tickLimit = 200)
+    public void aDiskReadOfAZoneThatCameBackStaysStale(TestContext context) {
+        Barrel barrel = new Barrel(context, 4100);
+        boolean[] done = {false};
+        boolean[] ready = {false};
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> barrel.expect(1))
+                .createAndAdd(() -> {
+                    if (!done[0]) {
+                        done[0] = true;
+                        barrel.entity().setStack(0, new ItemStack(Items.STONE, 64));
+                        barrel.unload();
+                        for (int i = 0; i < StorageReader.UNLOAD_WAIT + StorageReader.DIRTY_INTERVAL
+                                && barrel.diskReads() == 0; i++) {
+                            barrel.tickReader();
+                        }
+                        context.assertTrue(barrel.diskReads() == 1, "no salió la lectura de disco");
+                        // the result cannot be applied before we tick again
+                        barrel.reader.update(ZoneSet.EMPTY);
+                        barrel.reader.update(barrel.zones(barrel.pos));
+                        WorldChunk chunk = barrel.load();
+                        barrel.unmarked(() -> barrel.entity().getStack(0).setCount(32));
+                        chunk.setNeedsSaving(true);
+                        barrel.unload();
+                        for (int i = 0; i < 40; i++) {
+                            sleep();
+                            barrel.tickReader();
+                            context.assertTrue(!barrel.holds(64), "se aplicó la lectura anterior al borrado");
+                        }
+                        ready[0] = true;
+                    }
+                    context.assertTrue(ready[0], "el montaje no terminó");
+                    barrel.expect(32);
+                    context.assertTrue(barrel.diskReads() == 0, "lecturas sin descontar: " + barrel.diskReads());
+                    barrel.close();
+                })
+                .completeIfSuccessful();
+    }
+
     /** A shulker whose tag holds its worker until opened, or throws the first time it is read. */
     private static final class Gate {
         private final CountDownLatch reading = new CountDownLatch(1);
@@ -530,8 +624,12 @@ public class StaleDataGameTest implements FabricGameTest {
 
         /** Starts the reader, or resumes a running one, with a zone of one block. */
         void start(BlockPos zone) {
-            reader.start(new ZoneSet(List.of(new Zone("Lejos", ZoneType.BULK, dimension(), List.of(Box.of(
-                    zone.getX(), zone.getY(), zone.getZ(), zone.getX(), zone.getY(), zone.getZ()))))), dimension(), 0, 0);
+            reader.start(zones(zone), dimension(), 0, 0);
+        }
+
+        ZoneSet zones(BlockPos zone) {
+            return new ZoneSet(List.of(new Zone("Lejos", ZoneType.BULK, dimension(), List.of(Box.of(
+                    zone.getX(), zone.getY(), zone.getZ(), zone.getX(), zone.getY(), zone.getZ())))));
         }
 
         String dimension() {

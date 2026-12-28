@@ -10,6 +10,7 @@ import com.judamar.aqhelper.common.model.ZoneSet;
 import com.judamar.aqhelper.common.model.ZoneType;
 import com.judamar.aqhelper.common.net.ResultPacket;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -20,6 +21,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import net.minecraft.util.math.BlockPos;
+import org.jetbrains.annotations.Nullable;
 
 /** Turns the index into the answer of one search. Pure, so it can run on any thread. */
 public final class ResultsBuilder {
@@ -43,9 +45,10 @@ public final class ResultsBuilder {
         final Map<Integer, long[]> items = new TreeMap<>();
     }
 
+    /** siteRead is null when the search has no site that exists. */
     public static ResultPacket build(int searchId, List<String> ids, List<ContainerRecord> records,
-            List<ContainerRecord> emptied, ZoneSet zones, Progress hall, Progress bulk, String dimension,
-            double x, double y, double z) {
+            List<ContainerRecord> emptied, ZoneSet zones, Progress hall, Progress bulk, @Nullable String site,
+            @Nullable Progress siteRead, String dimension, double x, double y, double z) {
         List<String> hallNames = zones.names(ZoneType.HALL);
         List<String> bulkNames = zones.names(ZoneType.BULK);
         Map<String, Integer> wanted = new HashMap<>();
@@ -55,12 +58,23 @@ public final class ResultsBuilder {
             sums.add(new Sum());
         }
 
+        long[] inSite = new long[ids.size()];
         Map<Long, Box> boxes = new HashMap<>();
         for (ContainerRecord record : records) {
             if (Collections.disjoint(wanted.keySet(), record.items().keySet())) continue;
             ContainerKey key = record.key();
             Optional<Zone> zone = zoneAt(zones, key);
             if (zone.isEmpty()) continue;
+            // a site is only counted: nothing is taken from it, so it has no boxes
+            if (zone.get().type() == ZoneType.SITE) {
+                if (zone.get().name().equals(site)) {
+                    record.items().forEach((id, count) -> {
+                        Integer index = wanted.get(id);
+                        if (index != null) inSite[index] += count.total();
+                    });
+                }
+                continue;
+            }
             boolean inHall = zone.get().type() == ZoneType.HALL;
             int zoneIndex = (inHall ? hallNames : bulkNames).indexOf(zone.get().name());
             ContainerKey anchor = inHall ? new ContainerKey(key.dimension(), record.anchor()) : null;
@@ -122,7 +136,9 @@ public final class ResultsBuilder {
         return new ResultPacket(searchId, dimension, trimmed, hall, bulk, hallNames, bulkNames,
                 sums.stream().map(s -> new ResultPacket.Total(s.hallLoose, s.hallNested, s.hallContainers.size(),
                         amounts(s.halls), amounts(s.bulks), s.arriving)).toList(),
-                anchors.stream().map(a -> container(a, boxes.get(a))).toList());
+                anchors.stream().map(a -> container(a, boxes.get(a))).toList(),
+                siteRead == null ? null
+                        : new ResultPacket.SiteStock(siteRead, Arrays.stream(inSite).boxed().toList()));
     }
 
     private static Optional<Zone> zoneAt(ZoneSet zones, ContainerKey key) {

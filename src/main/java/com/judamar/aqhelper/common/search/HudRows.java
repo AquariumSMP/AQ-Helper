@@ -1,5 +1,6 @@
 package com.judamar.aqhelper.common.search;
 
+import com.judamar.aqhelper.common.index.Progress;
 import com.judamar.aqhelper.common.model.Msg;
 import com.judamar.aqhelper.common.net.ResultPacket;
 import java.util.ArrayList;
@@ -32,7 +33,8 @@ public final class HudRows {
         Map<String, Status> states = new LinkedHashMap<>();
         for (int i = 0; i < ids.size(); i++) {
             long remaining = progress.remaining(ids.get(i));
-            Status status = remaining == 0 ? new Status(Group.DONE, Formatting.GRAY, Msg.HUD_PICKED, List.of())
+            Status status = remaining == 0 ? new Status(Group.DONE, Formatting.GRAY,
+                            progress.missing(ids.get(i)) == 0 ? Msg.HUD_PICKED : Msg.HUD_IN_SITE, List.of())
                     : result == null ? new Status(Group.UNREAD, Formatting.GRAY, Msg.HUD_READING, List.of())
                     : status(remaining, result, result.totals().get(i));
             states.put(ids.get(i), status);
@@ -52,6 +54,18 @@ public final class HudRows {
         List<Row> rest = rows.subList(shown.size(), rows.size());
         int restock = (int) rest.stream().filter(row -> row.status().group() == Group.RESTOCK).count();
         return new Panel(List.copyOf(shown), rest.size(), restock, none[0]);
+    }
+
+    /** Whether halls and bulks together fall short of the list. Not while something is unread: it may be there. */
+    public static boolean lacksSome(SearchProgress progress, ResultPacket result) {
+        Progress read = read(result);
+        if (read.read() < read.total()) return false;
+        List<String> ids = progress.ids();
+        for (int i = 0; i < ids.size(); i++) {
+            ResultPacket.Total total = result.totals().get(i);
+            if (total.hallLoose() + total.hallNested() + total.bulk() < progress.remaining(ids.get(i))) return true;
+        }
+        return false;
     }
 
     /** The rows of a free search: how much the halls hold of each id. Ids that are nowhere keep their row. */
@@ -88,11 +102,20 @@ public final class HudRows {
         };
     }
 
-    /** Over both zone types: 0 until the server answers, 100 once nothing is pending. */
+    /** Halls, bulks and the site of the answer together. */
+    public static Progress read(ResultPacket result) {
+        Progress site = result.site() == null ? new Progress(0, 0, 0) : result.site().read();
+        Progress hall = result.hall();
+        Progress bulk = result.bulk();
+        return new Progress(hall.total() + bulk.total() + site.total(), hall.read() + bulk.read() + site.read(),
+                hall.unreadable() + bulk.unreadable() + site.unreadable());
+    }
+
+    /** 0 until the server answers, 100 once nothing is pending. */
     public static int readPercent(@Nullable ResultPacket result) {
         if (result == null) return 0;
-        if (result.hall().pending() + result.bulk().pending() == 0) return 100;
-        return (result.hall().read() + result.bulk().read()) * 100 / (result.hall().total() + result.bulk().total());
+        Progress read = read(result);
+        return read.pending() == 0 ? 100 : read.read() * 100 / read.total();
     }
 
     private static Status status(long remaining, ResultPacket result, ResultPacket.Total total) {

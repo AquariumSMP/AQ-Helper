@@ -2,6 +2,6 @@
   "required": true,
   "package": "com.judamar.aqhelper.client.mixin",
   "compatibilityLevel": "JAVA_17",
-  "client": ["HandledScreenMixin"],
+  "client": ["ClientWorldAccessor", "ClientWorldMixin", "HandledScreenMixin"],
   "injectors": { "defaultRequire": 1 }
 }

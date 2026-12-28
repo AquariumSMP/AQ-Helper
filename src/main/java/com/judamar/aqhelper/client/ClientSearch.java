@@ -1,10 +1,12 @@
 package com.judamar.aqhelper.client;
 
 import com.judamar.aqhelper.AqHelperMod;
+import com.judamar.aqhelper.common.model.Msg;
 import com.judamar.aqhelper.common.net.Protocol;
 import com.judamar.aqhelper.common.net.ResultPacket;
 import com.judamar.aqhelper.common.net.SearchPacket;
 import com.judamar.aqhelper.common.search.ActiveSearch;
+import com.judamar.aqhelper.common.search.HudRows;
 import com.judamar.aqhelper.common.search.SearchProgress;
 import com.judamar.aqhelper.common.storage.ProgressStore;
 import java.io.IOException;
@@ -19,6 +21,8 @@ import net.minecraft.item.Item;
 import net.minecraft.item.Items;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.registry.Registries;
+import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.WorldSavePath;
 import org.jetbrains.annotations.Nullable;
@@ -33,6 +37,8 @@ public final class ClientSearch {
     private static @Nullable String server;
     private static final ActiveSearch search = new ActiveSearch();
     private static @Nullable ResultPacket result;
+    /** The list whose first whole read was already checked for what the storage lacks. */
+    private static @Nullable SearchProgress checked;
     private static boolean resumePending;
     private static int searchId;
     private static int version;
@@ -188,8 +194,22 @@ public final class ClientSearch {
             return;
         }
         result = packet;
+        // a free search leaves the discount of the list as it was
+        if (!search.isFree()) search.list().setSite(packet.site() == null ? List.of() : packet.site().amounts());
         version++;
+        askFirst();
         AqHelperMod.LOGGER.debug("AQ-Helper: results with {} containers", packet.containers().size());
+    }
+
+    /** Only once per list: later, what the player is taking out right now would look like lacking. */
+    private static void askFirst() {
+        SearchProgress list = search.list();
+        if (isFree() || list == checked || HudRows.readPercent(result) < 100) return;
+        checked = list;
+        var player = MinecraftClient.getInstance().player;
+        if (player != null && HudRows.lacksSome(list, result)) {
+            player.sendMessage(Text.translatable(Msg.ASK_FIRST).formatted(Formatting.YELLOW));
+        }
     }
 
     private static void sendStop() {
@@ -205,7 +225,7 @@ public final class ClientSearch {
             return;
         }
         PacketByteBuf buf = PacketByteBufs.create();
-        new SearchPacket(++searchId, ids).write(buf);
+        new SearchPacket(++searchId, ids, isFree() ? null : search.list().siteId()).write(buf);
         ClientPlayNetworking.send(Protocol.SEARCH_START, buf);
     }
 }

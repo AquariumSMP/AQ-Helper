@@ -124,6 +124,22 @@ class ContainerIndexTest {
     }
 
     @Test
+    void aDroppedChunkForgetsTheEmptiedOnesToo() {
+        index.put(record(-1, 1));
+        index.put(record(-2, 1));
+        index.empty(record(-2, 0));
+        int version = index.version();
+        index.drop(CHUNK);
+        assertEquals(List.of(), index.keys(CHUNK));
+        assertEquals(List.of(), index.snapshot());
+        assertEquals(List.of(), index.emptied());
+        assertNotEquals(version, index.version());
+        version = index.version();
+        index.drop(CHUNK);
+        assertEquals(version, index.version());
+    }
+
+    @Test
     void clearForgetsTheEmptiedOnes() {
         index.put(record(-1, 1));
         index.empty(record(-1, 0));

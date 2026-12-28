@@ -5,6 +5,7 @@ import com.judamar.aqhelper.client.hud.MaterialHud;
 import com.judamar.aqhelper.client.render.BoxRenderer;
 import com.judamar.aqhelper.client.screen.TabScreen;
 import com.judamar.aqhelper.common.model.Msg;
+import com.judamar.aqhelper.common.model.Site;
 import com.judamar.aqhelper.common.model.Zone;
 import com.judamar.aqhelper.common.model.ZoneSet;
 import com.judamar.aqhelper.common.net.CountPackets;
@@ -12,6 +13,7 @@ import com.judamar.aqhelper.common.net.Handshake;
 import com.judamar.aqhelper.common.net.Protocol;
 import com.judamar.aqhelper.common.net.ResultPacket;
 import com.judamar.aqhelper.common.net.ServerMode;
+import com.judamar.aqhelper.common.net.SitePackets;
 import com.judamar.aqhelper.common.net.ZonePackets;
 import com.mojang.brigadier.Command;
 import java.util.List;
@@ -79,6 +81,17 @@ public class AqHelperClient implements ClientModInitializer {
             }
         });
 
+        ClientPlayNetworking.registerGlobalReceiver(Protocol.SITES, (client, handler, buf, sender) -> {
+            try {
+                List<Site> sites = SitePackets.readSites(buf);
+                client.execute(() -> {
+                    if (ClientState.mode() == ServerMode.SYNCED) ClientSites.received(sites);
+                });
+            } catch (RuntimeException e) {
+                AqHelperMod.LOGGER.warn("AQ-Helper: ignored unreadable sites packet: {}", e.toString());
+            }
+        });
+
         ClientPlayNetworking.registerGlobalReceiver(Protocol.RESULTS, (client, handler, buf, sender) -> {
             try {
                 ResultPacket results = ResultPacket.read(buf);
@@ -106,6 +119,7 @@ public class AqHelperClient implements ClientModInitializer {
             ClientState.setZones(ZoneSet.EMPTY);
             ClientSearch.reset();
             ClientCount.reset();
+            ClientSites.reset();
             if (ClientState.HELLO.joined(ClientPlayNetworking.canSend(Protocol.HANDSHAKE))) {
                 ClientPlayNetworking.send(Protocol.HANDSHAKE, PacketByteBufs.create());
             }
@@ -123,6 +137,7 @@ public class AqHelperClient implements ClientModInitializer {
                 ClientState.setZones(ZoneSet.EMPTY);
                 ClientSearch.reset();
                 ClientCount.reset();
+                ClientSites.reset();
                 BoxRenderer.close();
                 MaterialHud.close();
             });

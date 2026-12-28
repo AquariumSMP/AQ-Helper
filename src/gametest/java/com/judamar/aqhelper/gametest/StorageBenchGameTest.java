@@ -48,7 +48,8 @@ import net.minecraft.util.math.Direction;
  * server ticks as fast as it can, so ticks are paced to 50 ms: otherwise the worker that builds the
  * results would seem many ticks slower than on a real server. Each shulker box holds one kind of item, as
  * in a sorted storage; -Pbench=mixed gives every stack its own, the most expensive content to count. Two
- * searches run one after the other in the same JVM, each from an empty index.
+ * searches run one after the other in the same JVM, each from an empty index. -Pbench=site adds a site of
+ * 8x8 chunks next to the hall, which the searches ask for.
  */
 public class StorageBenchGameTest implements FabricGameTest {
     private static final int DOUBLE_CHESTS = 2000;
@@ -59,6 +60,7 @@ public class StorageBenchGameTest implements FabricGameTest {
     private static final int SETTLE_TICKS = 100;
     private static final int REST_TICKS = 40;
     private static final BlockPos ORIGIN = new BlockPos(3200, 100, 3200);
+    private static final int SITE_CHUNKS = 8;
 
     @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_bench", tickLimit = 100000)
     public void twoThousandDoubleChests(TestContext context) {
@@ -78,6 +80,9 @@ public class StorageBenchGameTest implements FabricGameTest {
         final List<Item> items = Registries.ITEM.stream()
                 .filter(i -> i != Items.AIR && !i.toString().endsWith("shulker_box")).limit(ITEMS).toList();
         final List<BlockPos> chests = new ArrayList<>();
+        /** The site of -Pbench=site, or null. */
+        final UUID site = "site".equals(System.getProperty("aqhelper.bench")) ? UUID.randomUUID() : null;
+        final List<BlockPos> siteChests = new ArrayList<>();
         final List<Long> nanos = new ArrayList<>();
         /** CPU time of the server thread in each tick: far below the elapsed time when it was not running. */
         final List<Long> cpu = new ArrayList<>();
@@ -138,18 +143,40 @@ public class StorageBenchGameTest implements FabricGameTest {
                 BlockPos left = ORIGIN.add(2 * (n % 32), n / 1024, 2 * (n / 32 % 32));
                 for (int half = 0; half < 2; half++) {
                     BlockPos pos = left.east(half);
-                    world.setBlockState(pos, Blocks.CHEST.getDefaultState().with(ChestBlock.FACING, Direction.NORTH)
-                            .with(ChestBlock.CHEST_TYPE, half == 0 ? ChestType.LEFT : ChestType.RIGHT),
-                            Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
-                    LootableContainerBlockEntity chest = chest(pos);
-                    for (int slot = 0; slot < 27; slot++) {
-                        ItemStack stack = new ItemStack(Items.SHULKER_BOX);
-                        stack.setNbt(shulkers.get(next++ % SHULKERS));
-                        chest.setStack(slot, stack);
-                    }
+                    next = fill(pos, half, shulkers, next);
                     chests.add(pos);
                 }
             }
+            if (site == null) return;
+            for (int x = 0; x < SITE_CHUNKS; x++) {
+                for (int z = 0; z < SITE_CHUNKS; z++) {
+                    BlockPos left = siteCorner().add(16 * x, 0, 16 * z);
+                    world.setChunkForced(left.getX() >> 4, left.getZ() >> 4, true);
+                    for (int half = 0; half < 2; half++) {
+                        next = fill(left.east(half), half, shulkers, next);
+                        siteChests.add(left.east(half));
+                    }
+                }
+            }
+        }
+
+        /** East of the hall, past its 4 chunks. */
+        static BlockPos siteCorner() {
+            return ORIGIN.add(64, 0, 0);
+        }
+
+        /** Puts down one half of a double chest full of shulker boxes; returns the next shulker to use. */
+        int fill(BlockPos pos, int half, List<NbtCompound> shulkers, int next) {
+            world.setBlockState(pos, Blocks.CHEST.getDefaultState().with(ChestBlock.FACING, Direction.NORTH)
+                    .with(ChestBlock.CHEST_TYPE, half == 0 ? ChestType.LEFT : ChestType.RIGHT),
+                    Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
+            LootableContainerBlockEntity chest = chest(pos);
+            for (int slot = 0; slot < 27; slot++) {
+                ItemStack stack = new ItemStack(Items.SHULKER_BOX);
+                stack.setNbt(shulkers.get(next++ % SHULKERS));
+                chest.setStack(slot, stack);
+            }
+            return next;
         }
 
         LootableContainerBlockEntity chest(BlockPos pos) {
@@ -162,15 +189,22 @@ public class StorageBenchGameTest implements FabricGameTest {
             System.gc();
             boxes = List.of(Box.of(ORIGIN.getX(), ORIGIN.getY(), ORIGIN.getZ(), ORIGIN.getX() + 63, ORIGIN.getY() + 1,
                     ORIGIN.getZ() + 63));
-            ZoneSet zones = new ZoneSet(List.of(new Zone("Bench", ZoneType.HALL,
-                    world.getRegistryKey().getValue().toString(), boxes)));
+            String dimension = world.getRegistryKey().getValue().toString();
+            List<Zone> all = new ArrayList<>(List.of(new Zone("Bench", ZoneType.HALL, dimension, boxes)));
+            if (site != null) {
+                BlockPos from = siteCorner();
+                all.add(new Zone(site.toString(), ZoneType.SITE, dimension, List.of(Box.of(from.getX(), from.getY(),
+                        from.getZ(), from.getX() + 16 * SITE_CHUNKS - 1, from.getY(),
+                        from.getZ() + 16 * SITE_CHUNKS - 1))));
+            }
+            ZoneSet zones = new ZoneSet(all);
             fake = FakePlayer.get(world, new GameProfile(UUID.randomUUID(), "aqbench"));
             fake.setPosition(ORIGIN.getX(), ORIGIN.getY() + 2, ORIGIN.getZ());
             player = fake.getUuid();
             reader = new StorageReader(world.getServer());
             manager = new SearchManager(world.getServer(), reader, () -> zones, id -> fake,
                     System::currentTimeMillis);
-            manager.request(fake, new SearchPacket(1, items.stream().map(Registries.ITEM::getRawId).toList()));
+            manager.request(fake, new SearchPacket(1, items.stream().map(Registries.ITEM::getRawId).toList(), site));
             startedAt = System.nanoTime();
         }
 
@@ -193,7 +227,8 @@ public class StorageBenchGameTest implements FabricGameTest {
 
             ResultPacket sent = manager.lastSent(player).orElse(null);
             if (readTicks == 0) {
-                if (reader.progress().of(ZoneType.HALL).pending() == 0) {
+                if (reader.progress().of(ZoneType.HALL).pending() == 0
+                        && reader.progress().of(ZoneType.SITE).pending() == 0) {
                     readTicks = nanos.size();
                     readNanos = System.nanoTime() - startedAt;
                 } else {
@@ -244,7 +279,7 @@ public class StorageBenchGameTest implements FabricGameTest {
                             + cpu.get(i) / 1000 + (collected.contains(i) ? " GC" : "")).toList());
             // drops the reader, and with it the index
             manager.stop(player);
-            manager.zonesChanged();
+            reader.stop();
             searches.add(new Measured(readTicks, readP99, p99, worstSeen));
             if (searches.size() < 2) {
                 restart();
@@ -283,6 +318,10 @@ public class StorageBenchGameTest implements FabricGameTest {
             for (int x = 0; x < 4; x++) {
                 for (int z = 0; z < 4; z++) world.setChunkForced((ORIGIN.getX() >> 4) + x, (ORIGIN.getZ() >> 4) + z, false);
             }
+            siteChests.forEach(pos -> {
+                chest(pos).clear();
+                world.setChunkForced(pos.getX() >> 4, pos.getZ() >> 4, false);
+            });
             for (Measured measured : searches) {
                 context.assertTrue(measured.readTicks <= 1200, "primera lectura: " + measured.readTicks + " ticks");
                 context.assertTrue(measured.worstSeen <= 40, "cambio visto en " + measured.worstSeen + " ticks");

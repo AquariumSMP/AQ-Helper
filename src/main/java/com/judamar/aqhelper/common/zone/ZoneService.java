@@ -18,6 +18,7 @@ import org.slf4j.LoggerFactory;
 /** Rules for creating and deleting zones. An empty result means done; otherwise it is the error key. */
 public final class ZoneService {
     private static final Logger LOGGER = LoggerFactory.getLogger("aqhelper");
+    public static final int MAX_DISTANCE = 128;
     private static final int MAX_CHUNKS = 1024;
     private static final int MAX_XZ = 30_000_000;
     // widest build height a dimension type can declare

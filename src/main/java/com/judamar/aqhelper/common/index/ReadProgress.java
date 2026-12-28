@@ -20,6 +20,15 @@ public final class ReadProgress {
         chunks.values().forEach(types -> types.forEach(type -> counts[type.ordinal()][State.PENDING.ordinal()]++));
     }
 
+    /** The same reading over other zones. The changed chunks are pending again, the rest keep their state. */
+    public ReadProgress(Map<ChunkKey, Set<ZoneType>> chunks, ReadProgress before, Set<ChunkKey> changed) {
+        this(chunks);
+        before.states.forEach((chunk, state) -> {
+            if (!changed.contains(chunk)) set(chunk, state);
+        });
+        version = before.version + 1;
+    }
+
     /** Chunks outside the zones are ignored. */
     public void set(ChunkKey chunk, State state) {
         Set<ZoneType> types = chunks.get(chunk);
@@ -42,6 +51,17 @@ public final class ReadProgress {
         int read = c[State.READ.ordinal()];
         int unreadable = c[State.UNREADABLE.ordinal()];
         return new Progress(c[State.PENDING.ordinal()] + read + unreadable, read, unreadable);
+    }
+
+    public Progress of(Set<ChunkKey> chunks) {
+        int read = 0;
+        int unreadable = 0;
+        for (ChunkKey chunk : chunks) {
+            State state = get(chunk);
+            if (state == State.READ) read++;
+            else if (state == State.UNREADABLE) unreadable++;
+        }
+        return new Progress(chunks.size(), read, unreadable);
     }
 
     public int version() {

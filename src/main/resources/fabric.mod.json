@@ -24,6 +24,7 @@
   },
   "suggests": {
     "litematica": "*",
-    "malilib": "*"
+    "malilib": "*",
+    "syncmatica": "*"
   }
 }

@@ -1,20 +1,12 @@
 package com.judamar.aqhelper.common.storage;
 
-import com.google.gson.JsonParser;
 import com.judamar.aqhelper.common.search.SearchProgress;
 import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /** The player's search progress, one JSON file per server. */
 public final class ProgressStore {
-    private static final Logger LOGGER = LoggerFactory.getLogger("aqhelper");
-
     private final Path dir;
 
     public ProgressStore(Path dir) {
@@ -23,21 +15,7 @@ public final class ProgressStore {
 
     /** An unreadable file is renamed aside, so the next save cannot overwrite it. */
     public Optional<SearchProgress> load(String server) {
-        Path file = file(server);
-        if (!Files.exists(file)) return Optional.empty();
-        try {
-            return Optional.of(SearchProgress.fromJson(
-                    JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject()));
-        } catch (IOException | RuntimeException e) {
-            Path aside = file.resolveSibling(file.getFileName() + ".corrupt-" + System.currentTimeMillis());
-            LOGGER.warn("AQ-Helper: unreadable {}, moved to {}", file, aside, e);
-            try {
-                Files.move(file, aside);
-            } catch (IOException moveFailed) {
-                throw new UncheckedIOException(moveFailed);
-            }
-            return Optional.empty();
-        }
+        return AtomicFile.readJson(file(server), SearchProgress::fromJson);
     }
 
     public void save(String server, SearchProgress progress) throws IOException {

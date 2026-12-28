@@ -28,6 +28,11 @@ class ZonePacketsTest {
         assertEquals(0, buf.readableBytes());
     }
 
+    @Test void aSiteNeverGoesInTheZonesPacket() {
+        List<Zone> zones = List.of(new Zone("a", ZoneType.SITE, "minecraft:overworld", List.of(Box.of(0, 0, 0, 1, 1, 1))));
+        assertThrows(IllegalArgumentException.class, () -> ZonePackets.writeZones(buf, zones));
+    }
+
     @Test void createDeclaring257BoxesIsRejected() {
         new ZonePackets.Create("A", ZoneType.HALL, Collections.nCopies(257, Box.of(0, 0, 0, 1, 1, 1))).write(buf);
         assertThrows(IllegalArgumentException.class, () -> ZonePackets.Create.read(buf));

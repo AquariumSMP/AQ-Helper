@@ -50,7 +50,12 @@ public final class ZonePackets {
     }
 
     private static void writeType(PacketByteBuf buf, ZoneType type) {
-        buf.writeByte(type == ZoneType.HALL ? 0 : 1);
+        buf.writeByte(switch (type) {
+            case HALL -> 0;
+            case BULK -> 1;
+            // written as a bulk it would go unnoticed
+            case SITE -> throw new IllegalArgumentException("a site is not sent as a zone");
+        });
     }
 
     private static ZoneType readType(PacketByteBuf buf) {

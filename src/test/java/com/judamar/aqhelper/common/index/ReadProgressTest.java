@@ -30,6 +30,26 @@ class ReadProgressTest {
     }
 
     @Test
+    void progressOfSomeChunks() {
+        p.set(A, READ);
+        assertEquals(new Progress(2, 1, 0), p.of(Set.of(A, B)));
+    }
+
+    @Test
+    void otherZonesKeepWhatWasRead() {
+        p.set(A, READ);
+        p.set(B, READ);
+        ChunkKey c = new ChunkKey("minecraft:overworld", 2, 0);
+        ReadProgress next = new ReadProgress(Map.of(A, Set.of(ZoneType.HALL),
+                B, Set.of(ZoneType.HALL, ZoneType.BULK, ZoneType.SITE), c, Set.of(ZoneType.SITE)), p, Set.of(B, c));
+        assertEquals(READ, next.get(A));
+        assertEquals(PENDING, next.get(B));
+        assertEquals(new Progress(2, 1, 0), next.of(ZoneType.HALL));
+        assertEquals(new Progress(2, 0, 0), next.of(ZoneType.SITE));
+        assertTrue(next.version() > p.version());
+    }
+
+    @Test
     void versionChangesOnlyWithTheState() {
         p.set(A, PENDING);
         p.set(new ChunkKey("minecraft:overworld", 9, 9), READ);

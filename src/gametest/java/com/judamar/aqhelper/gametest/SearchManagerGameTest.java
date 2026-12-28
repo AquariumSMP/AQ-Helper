@@ -30,6 +30,7 @@ import net.minecraft.network.packet.s2c.play.CustomPayloadS2CPacket;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.network.ServerPlayNetworkHandler;
 import net.minecraft.test.GameTest;
+import net.minecraft.test.GameTestException;
 import net.minecraft.test.TestContext;
 import net.minecraft.util.math.BlockPos;
 
@@ -92,9 +93,61 @@ public class SearchManagerGameTest implements FabricGameTest {
         setup.now += 1000;
         setup.manager.tick();
         context.assertTrue(StorageReader.active == setup.reader, "no volvió a arrancar");
+        for (int i = 0; i < 200 && setup.stone() != 5; i++) {
+            try {
+                Thread.sleep(5);
+            } catch (InterruptedException e) {
+                throw new GameTestException(e.toString());
+            }
+            setup.manager.tick();
+        }
+        context.assertTrue(setup.stone() == 5, "sin leer");
+        setup.manager.stop(setup.id());
+        setup.zones = ZoneSet.EMPTY;
+        setup.manager.zonesChanged();
+        context.assertTrue(StorageReader.active == setup.reader, "un cambio de zonas en pausa detuvo el lector");
+        context.assertTrue(setup.reader.index().snapshot().isEmpty(), "quedó lo de las zonas borradas");
         setup.close();
-        context.assertTrue(StorageReader.active == null, "un cambio de zonas en pausa no lo detuvo");
         context.complete();
+    }
+
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_update_arriving", tickLimit = 20000)
+    public void aZoneChangeKeepsWhatIsOnTheWay(TestContext context) {
+        Setup setup = new Setup(context);
+        BlockPos barrel = new BlockPos(5, 2, 5);
+        context.getWorld().setBlockState(context.getAbsolutePos(barrel), Blocks.BARREL.getDefaultState());
+        ((LootableContainerBlockEntity) context.getWorld().getBlockEntity(context.getAbsolutePos(barrel)))
+                .setStack(0, new ItemStack(Items.STONE, 7));
+        Zone bulk = setup.hall("Bulk", barrel);
+        setup.zones = new ZoneSet(List.of(setup.hall("Norte", CHEST),
+                new Zone("Bulk", ZoneType.BULK, bulk.dimension(), bulk.boxes())));
+        setup.search(Items.STONE);
+        boolean[] changed = {false};
+        boolean[] lost = {false};
+        int[] waited = {0};
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> setup.expectHallLoose(5))
+                .createAndAdd(() -> setup.chest().setStack(0, ItemStack.EMPTY))
+                .createAndAdd(() -> context.assertTrue(setup.sent().totals().get(0).arriving() == 0,
+                        "vaciado: " + setup.sent()))
+                .createAndAdd(() -> {
+                    if (!changed[0]) {
+                        changed[0] = true;
+                        context.getWorld().setChunkForced(-725, -725, true);
+                        BlockPos far = new BlockPos(-725 * 16 + 4, 100, -725 * 16 + 4);
+                        List<Zone> zones = new ArrayList<>(setup.zones.zones());
+                        zones.add(new Zone("obra", ZoneType.SITE, bulk.dimension(), List.of(Box.of(far.getX(),
+                                far.getY(), far.getZ(), far.getX(), far.getY(), far.getZ()))));
+                        setup.zones = new ZoneSet(zones);
+                        setup.manager.zonesChanged();
+                    }
+                    lost[0] |= setup.sent().totals().get(0).arriving() != 0;
+                    context.assertTrue(++waited[0] > 3 * SearchManager.SEND_INTERVAL, "esperando");
+                    context.assertTrue(!lost[0], "se perdió lo que está en camino");
+                    context.getWorld().setChunkForced(-725, -725, false);
+                    setup.close();
+                })
+                .completeIfSuccessful();
     }
 
     @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_search_unknown", tickLimit = 20000)
@@ -233,10 +286,95 @@ public class SearchManagerGameTest implements FabricGameTest {
                 .completeIfSuccessful();
     }
 
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_site_own", tickLimit = 20000)
+    public void theSiteOnlyAnswersItsOwnLitematica(TestContext context) {
+        Setup setup = new Setup(context);
+        UUID a = UUID.randomUUID();
+        BlockPos barrel = setup.barrel(7);
+        setup.zones = new ZoneSet(List.of(setup.hall("Norte", CHEST), setup.site(a, barrel)));
+        setup.search(setup.player, a);
+        setup.search(setup.other, UUID.randomUUID());
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> {
+                    ResultPacket own = setup.sent();
+                    ResultPacket other = setup.sent(setup.other);
+                    context.assertTrue(own != null && own.site() != null && own.site().read().complete()
+                            && own.site().amounts().equals(List.of(7L)), "la obra: " + own);
+                    context.assertTrue(own.totals().get(0).hallLoose() == 5 && own.totals().get(0).bulks().isEmpty()
+                            && own.containers().size() == 1, "halls y bulks: " + own);
+                    context.assertTrue(other != null && other.site() == null && other.totals().equals(own.totals())
+                            && other.containers().equals(own.containers()), "la otra litematica: " + other);
+                    setup.close(setup.other);
+                })
+                .completeIfSuccessful();
+    }
+
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_site_change", tickLimit = 20000)
+    public void aChangeInTheSiteReachesEveryPlayer(TestContext context) {
+        Setup setup = new Setup(context);
+        UUID a = UUID.randomUUID();
+        BlockPos barrel = setup.barrel(7);
+        setup.zones = new ZoneSet(List.of(setup.hall("Norte", CHEST), setup.site(a, barrel)));
+        setup.search(setup.player, a);
+        setup.search(setup.other, a);
+        boolean[] changed = {false};
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> {
+                    setup.expectSite(setup.player, 7L);
+                    setup.expectSite(setup.other, 7L);
+                })
+                .createAndAdd(() -> {
+                    if (!changed[0]) {
+                        changed[0] = true;
+                        setup.barrel(10);
+                    }
+                    setup.expectSite(setup.player, 10L);
+                    setup.expectSite(setup.other, 10L);
+                    setup.close(setup.other);
+                })
+                .completeIfSuccessful();
+    }
+
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "aq_site_comes", tickLimit = 20000)
+    public void aSiteThatComesAndGoesShowsWithoutSearchingAgain(TestContext context) {
+        Setup setup = new Setup(context);
+        UUID a = UUID.randomUUID();
+        Zone hall = setup.hall("Norte", CHEST);
+        Zone site = setup.site(a, setup.barrel(7));
+        setup.zones = new ZoneSet(List.of(hall));
+        setup.search(setup.player, a);
+        boolean[] added = {false};
+        boolean[] removed = {false};
+        context.createTimedTaskRunner()
+                .createAndAdd(() -> {
+                    setup.expectHallLoose(5);
+                    context.assertTrue(setup.sent().site() == null, "sin obra: " + setup.sent());
+                })
+                .createAndAdd(() -> {
+                    if (!added[0]) {
+                        added[0] = true;
+                        setup.zones = new ZoneSet(List.of(hall, site));
+                        setup.manager.zonesChanged();
+                    }
+                    setup.expectSite(setup.player, 7L);
+                })
+                .createAndAdd(() -> {
+                    if (!removed[0]) {
+                        removed[0] = true;
+                        setup.zones = new ZoneSet(List.of(hall));
+                        setup.manager.zonesChanged();
+                    }
+                    context.assertTrue(setup.sent().site() == null, "sigue la obra: " + setup.sent());
+                    setup.close();
+                })
+                .completeIfSuccessful();
+    }
+
     /** A chest with 5 stone in a hall, and a manager with its own reader, ticked every game tick. */
     private static final class Setup {
         final TestContext context;
         final FakePlayer player;
+        final FakePlayer other;
         final StorageReader reader;
         final SearchManager manager;
         ZoneSet zones;
@@ -252,8 +390,10 @@ public class SearchManagerGameTest implements FabricGameTest {
                     context.getWorld().getRegistryKey().getValue().toString(),
                     List.of(Box.of(from.getX(), from.getY(), from.getZ(), to.getX(), to.getY(), to.getZ())))));
             player = FakePlayer.get(context.getWorld(), new GameProfile(UUID.randomUUID(), "aq"));
+            other = FakePlayer.get(context.getWorld(), new GameProfile(UUID.randomUUID(), "aq2"));
             reader = new StorageReader(context.getWorld().getServer());
-            manager = new SearchManager(context.getWorld().getServer(), reader, () -> zones, id -> player, () -> now);
+            manager = new SearchManager(context.getWorld().getServer(), reader, () -> zones,
+                    id -> id.equals(other.getUuid()) ? other : player, () -> now);
             context.runAtEveryTick(manager::tick);
         }
 
@@ -261,6 +401,42 @@ public class SearchManagerGameTest implements FabricGameTest {
             BlockPos at = context.getAbsolutePos(relative);
             return new Zone(name, ZoneType.HALL, context.getWorld().getRegistryKey().getValue().toString(),
                     List.of(Box.of(at.getX(), at.getY(), at.getZ(), at.getX(), at.getY(), at.getZ())));
+        }
+
+        Zone site(UUID id, BlockPos relative) {
+            Zone at = hall(id.toString(), relative);
+            return new Zone(at.name(), ZoneType.SITE, at.dimension(), at.boxes());
+        }
+
+        /** A barrel apart from the chest, holding that much stone. */
+        BlockPos barrel(int stone) {
+            BlockPos relative = new BlockPos(5, 2, 5);
+            BlockPos at = context.getAbsolutePos(relative);
+            if (!context.getWorld().getBlockState(at).isOf(Blocks.BARREL)) {
+                context.getWorld().setBlockState(at, Blocks.BARREL.getDefaultState());
+            }
+            ((LootableContainerBlockEntity) context.getWorld().getBlockEntity(at))
+                    .setStack(0, new ItemStack(Items.STONE, stone));
+            return relative;
+        }
+
+        void search(FakePlayer who, UUID site) {
+            manager.request(who, new SearchPacket(1, List.of(Registries.ITEM.getRawId(Items.STONE)), site));
+        }
+
+        ResultPacket sent(FakePlayer who) {
+            return manager.lastSent(who.getUuid()).orElse(null);
+        }
+
+        void expectSite(FakePlayer who, long stone) {
+            ResultPacket sent = sent(who);
+            context.assertTrue(sent != null && sent.site() != null && sent.site().amounts().equals(List.of(stone)),
+                    "obra, esperado " + stone + ": " + sent);
+        }
+
+        void close(FakePlayer extra) {
+            manager.stop(extra.getUuid());
+            close();
         }
 
         LootableContainerBlockEntity chest() {
@@ -275,10 +451,10 @@ public class SearchManagerGameTest implements FabricGameTest {
             manager.request(player, new SearchPacket(searchId, List.of(Registries.ITEM.getRawId(item))));
         }
 
-        /** Stops the search and, through the zone change, the paused reader. */
+        /** Stops the search and the reader it leaves paused. */
         void close() {
             manager.stop(id());
-            manager.zonesChanged();
+            reader.stop();
         }
 
         /** The stone of the chest as indexed by the reader. */

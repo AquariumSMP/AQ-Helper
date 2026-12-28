@@ -41,8 +41,6 @@ import net.minecraft.world.chunk.WorldChunk;
  * loading a chunk. Everything runs on the server thread except {@link Area#of} and the opening of the shulkers.
  */
 public final class CountManager {
-    public static final int MAX_DISTANCE = 128;
-
     /** A checked selection. Made off the server thread: 256 boxes over the same 1024 chunks are slow to walk. */
     public record Area(int countId, Optional<String> problem, ZoneSet zones) {
         public static Area of(CountPackets.Request request) {
@@ -194,7 +192,7 @@ public final class CountManager {
         ChunkKey chunk = count.chunks.poll();
         ServerPlayerEntity player = players.apply(count.player);
         boolean near = player != null && player.getWorld() == count.world
-                && chunk.squaredDistance(player.getX(), player.getZ()) <= MAX_DISTANCE * MAX_DISTANCE;
+                && chunk.squaredDistance(player.getX(), player.getZ()) <= ZoneService.MAX_DISTANCE * ZoneService.MAX_DISTANCE;
         WorldChunk loaded = near ? StorageReader.inMemory(count.world, chunk.x(), chunk.z()) : null;
         if (loaded == null) {
             count.missing++;

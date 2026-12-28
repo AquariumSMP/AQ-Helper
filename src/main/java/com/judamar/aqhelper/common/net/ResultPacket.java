@@ -5,13 +5,23 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 import net.minecraft.network.PacketByteBuf;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Server -> client. totals has one entry per requested id, in the same order; containers only those of
  * the player's dimension.
  */
 public record ResultPacket(int searchId, String dimension, boolean trimmed, Progress hall, Progress bulk,
-        List<String> hallNames, List<String> bulkNames, List<Total> totals, List<Container> containers) {
+        List<String> hallNames, List<String> bulkNames, List<Total> totals, List<Container> containers,
+        @Nullable SiteStock site) {
+
+    public ResultPacket(int searchId, String dimension, boolean trimmed, Progress hall, Progress bulk,
+            List<String> hallNames, List<String> bulkNames, List<Total> totals, List<Container> containers) {
+        this(searchId, dimension, trimmed, hall, bulk, hallNames, bulkNames, totals, containers, null);
+    }
+
+    /** The site of the searched litematica: one amount per requested id, loose and nested together. */
+    public record SiteStock(Progress read, List<Long> amounts) {}
 
     /** index into the names of its zone type. */
     public record ZoneAmount(int index, long amount) {}
@@ -62,6 +72,11 @@ public record ResultPacket(int searchId, String dimension, boolean trimmed, Prog
                 buf.writeVarInt(entry.nested());
             }
         }
+        // last and optional: 1.3 stops reading before it. One amount per total, so their number is not sent
+        if (site != null) {
+            writeProgress(buf, site.read());
+            site.amounts().forEach(buf::writeVarLong);
+        }
     }
 
     public static ResultPacket read(PacketByteBuf buf) {
@@ -75,9 +90,17 @@ public record ResultPacket(int searchId, String dimension, boolean trimmed, Prog
         List<Total> totals = readList(buf, () -> new Total(buf.readVarLong(), buf.readVarLong(), buf.readVarInt(),
                 readList(buf, () -> readZoneAmount(buf, hallNames.size())),
                 readList(buf, () -> readZoneAmount(buf, bulkNames.size())), readArriving(buf, hallNames.size())));
-        return new ResultPacket(searchId, dimension, trimmed, hall, bulk, hallNames, bulkNames, totals,
-                readList(buf, () -> new Container(buf.readLong(), buf.readByte(),
-                        readList(buf, () -> new Entry(buf.readVarInt(), buf.readVarInt(), buf.readVarInt())))));
+        List<Container> containers = readList(buf, () -> new Container(buf.readLong(), buf.readByte(),
+                readList(buf, () -> new Entry(buf.readVarInt(), buf.readVarInt(), buf.readVarInt()))));
+        return new ResultPacket(searchId, dimension, trimmed, hall, bulk, hallNames, bulkNames, totals, containers,
+                buf.isReadable() ? readSite(buf, totals.size()) : null);
+    }
+
+    private static SiteStock readSite(PacketByteBuf buf, int totals) {
+        Progress read = readProgress(buf);
+        List<Long> amounts = new ArrayList<>();
+        for (int i = 0; i < totals; i++) amounts.add(buf.readVarLong());
+        return new SiteStock(read, amounts);
     }
 
     private static void writeAmounts(PacketByteBuf buf, List<ZoneAmount> amounts) {

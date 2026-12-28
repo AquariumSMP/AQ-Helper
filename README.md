@@ -8,6 +8,9 @@ el hall pero hay en el bulk, dice qué hall vaciar para que llegue el restock, o
 
 También cuenta todo lo que hay en un storage, por ejemplo el de una quarry.
 
+Y si varios juntan los materiales de una litematica en los mismos cofres, lo que ya está ahí se descuenta de la lista de
+todos.
+
 Solo busca dentro de las zonas registradas. No mueve items ni envía el pedido de restock.
 
 ![Cajas verdes y naranjas sobre los cofres del hall, con etiquetas de item y cantidad y la lista de materiales a la izquierda](docs/img/cajas.png)
@@ -21,6 +24,8 @@ Solo busca dentro de las zonas registradas. No mueve items ni envía el pedido d
 | Servidor y cliente | Minecraft 1.20.1, Java 17, Fabric Loader 0.14.21 o más nuevo, Fabric API |
 | Además en el cliente | Litematica y malilib (probado con 0.15.4 y 0.16.3) |
 
+Solo el storage temporal necesita además Syncmatica en el cliente (probado con 0.3.11), para compartir la litematica.
+
 Los estados dentro del HUD de Litematica necesitan Fabric Loader 0.15 o más nuevo en el cliente. Con uno anterior sale
 el panel propio.
 
@@ -32,6 +37,9 @@ el panel propio.
 La 1.2 no se entiende con la 1.1 ni con la 1.0: el servidor y los clientes tienen que actualizar a la vez.
 
 La 1.3 y la 1.2 sí se entienden. Un cliente 1.3 en un servidor 1.2 tiene todo menos la pestaña Contar, que lo avisa.
+
+La 1.4 se entiende con la 1.3 y la 1.2. Un cliente 1.4 en un servidor 1.3 tiene todo menos la pestaña Obras, que lo
+avisa. Uno 1.3 en un servidor 1.4 funciona como antes, sin descuento.
 
 Quien no tenga el mod puede entrar igual al servidor: el mod no añade bloques ni items y solo envía datos a quien los
 pide. Esto sale del código; no se probó con un cliente sin el mod.
@@ -45,6 +53,8 @@ Si el cliente tiene el mod y el servidor no, o usan versiones distintas del prot
 | Crear y borrar zonas | op (nivel 2) |
 | Buscar | cualquier jugador con el mod |
 | Contar una selección | cualquier jugador con el mod, a 128 bloques o menos |
+| Crear un storage temporal | cualquier jugador con el mod, a 128 bloques o menos |
+| Borrar un storage temporal | quien lo creó o un op |
 
 En un jugador o en LAN sin trucos activados el anfitrión no es op y no puede crear zonas.
 
@@ -128,14 +138,43 @@ No hace falta ser op ni registrar zonas.
 
 ![Pestaña Contar con la lista de materiales de una quarry, su cantidad y lo que ocuparía en shulkers y stacks](docs/img/contar.png)
 
+## Storage temporal de una litematica
+
+Son cofres compartidos donde varios juntan los materiales de una litematica. Lo que ya está ahí se descuenta de la
+material list de todos, para que nadie traiga dos veces lo mismo.
+
+1. Comparte la litematica con Syncmatica.
+2. Elígela en Litematica, entre las colocadas.
+3. Marca los cofres con la selección de área de Litematica.
+4. Pulsa **Shift + N** y abre la pestaña **Obras**.
+5. Pulsa **Crear storage temporal**.
+
+Después, cada jugador pulsa **Buscar en storage** una vez en la material list de esa litematica. Si alguien lo crea o lo
+borra con la búsqueda en marcha, el descuento aparece o se va solo.
+
+![Pestaña Obras con la litematica Castillo elegida, el botón Crear storage temporal y la obra de Castillo con quién la creó, dónde está y el botón Borrar](docs/img/obras.png)
+
+- Cuentan cofres, cofres trampa, barriles, shulkers colocados y hoppers, con lo que haya dentro de los shulkers.
+- Sus cofres no tienen cajas en el mundo ni slots resaltados: el mod no manda a nadie a sacar de ahí.
+- Lo que dejas en sus cofres deja de contar como tuyo, así que no se descuenta dos veces. Colocar dentro un shulker lleno
+  es lo mismo.
+- Lo que otro jugador lleva encima no cuenta hasta que lo deja ahí.
+- Admite hasta 256 cajas y 64 chunks. Hay uno por litematica y 32 en todo el servidor. No puede cruzarse con un hall, un
+  bulk ni otro storage temporal.
+- Se llama como la litematica, sin `.litematic` y recortado a 32 letras. La pestaña Obras enseña todos, con quién los
+  creó y dónde están.
+- Para cambiar de cofres, bórralo y créalo otra vez. **Borrar** no toca los cofres ni su contenido.
+- Sirve para reunir: bórralo antes de empezar a construir.
+
 ## Cantidades
 
-`necesario = (multiplicador - 1) * total + faltante - lo que lleva el jugador`
+`necesario = (multiplicador - 1) * total + faltante - lo que lleva el jugador - lo que hay en la obra`
 
 - Multiplicador, total y faltante son los de la material list. Lo que lleva el jugador incluye el contenido de sus
   shulkers.
 - Se calcula al pulsar el botón. Lo que sacas después de un contenedor de una zona queda descontado aunque luego lo
-  coloques en la obra. Si lo devuelves a un contenedor de una zona, vuelve a sumar.
+  coloques como bloque. Si lo devuelves a un contenedor de una zona, vuelve a sumar.
+- "La obra" es el storage temporal de la litematica. No resta de más: nunca baja de cero.
 - Volver a pulsar **Buscar en storage** empieza la cuenta de cero.
 - El avance sobrevive a cambiar de dimensión y a reconectar.
 
@@ -165,6 +204,10 @@ En la pestaña **Opciones** se elige usar siempre el panel, y en cuál de seis p
 | `leyendo` | gris | Todavía no alcanza con lo leído; falta terminar de leer. |
 | `sin leer` | gris | No alcanza con lo leído y quedan chunks que no se pudieron leer. |
 | `recogido` | gris | Ya lo tienes. En el panel la fila desaparece. |
+| `en la obra` | gris | Lo que falta ya está en el storage temporal. En el panel la fila desaparece. |
+
+Si al terminar de leer el storage no alcanza para toda la lista, ni sumando halls y bulks, el chat lo avisa una vez por
+lista: `Pregunta en Discord antes de encender granjas u otros mecanismos.`
 
 Líneas sueltas:
 
@@ -173,6 +216,8 @@ Líneas sueltas:
 | `leyendo 40 %` | Avance de la primera lectura. |
 | `y 11 más · RESTOCK: 3` | El panel muestra 15 materiales; entre los que no caben hay 3 que no alcanzan en los halls y están en el bulk. |
 | `Todo recogido` | No queda nada pendiente. |
+| `En la obra: 10 944 items` | Lo que se está descontando: de cada material, solo lo que hace falta. Solo en el panel. |
+| `· obra` | En el título del HUD de Litematica: se está descontando algo del storage temporal. |
 | `chunks sin leer: 3` | Chunks guardados antes de 1.18 o que no se pudieron leer: hay que entrar una vez en ellos. Solo en el panel. |
 | `Solo se muestran los 2000 contenedores más cercanos` | Hay más contenedores de los que se marcan. Solo en el panel. |
 
@@ -195,7 +240,8 @@ Una búsqueda admite 512 materiales; si la lista tiene más, se buscan los 512 q
 - Los servidores detrás de la misma dirección de proxy comparten el avance guardado.
 - Los chunks guardados antes de 1.18 no se pueden leer hasta que alguien entre en ellos.
 - Un cofre vacío solo cuenta como vaciado si el mod lo vio antes con algo. Esa memoria se pierde al reiniciar el
-  servidor, al crear o borrar una zona y un minuto después de que termine la última búsqueda de todos los jugadores.
+  servidor y un minuto después de que termine la última búsqueda de todos los jugadores. Al borrar una zona se pierde
+  solo la de esa zona.
 - `en camino` se deduce de que el cofre se vació y el bulk tiene ese item. El mod no comprueba que el restock funcione.
 - De un contenedor con más de 32 materiales de la lista solo se envían los 32 más abundantes, así que su caja puede
   desaparecer mientras la lista sigue contando el resto.
@@ -205,11 +251,31 @@ Una búsqueda admite 512 materiales; si la lista tiene más, se buscan los 512 q
 - Con C2ME, si guardar un chunk tarda más de 2 segundos después de descargarse, sus cantidades pueden ser viejas hasta
   que vuelva a cargarse.
 
+Del storage temporal:
+
+- Al construir, lo que sacas de él vuelve a salir como que falta. Por eso se borra antes de empezar.
+- Lo que ya estaba en los cofres al crearlo se descuenta dos veces a quien lo hubiera sacado con la búsqueda en marcha,
+  hasta que pulse otra vez **Buscar en storage**.
+- Romper un shulker colocado en la obra cuenta como que falta hasta que lo pongas otra vez.
+- Quien lo crea sobre los cofres de otro puede ver después, desde lejos, cuánto hay de los materiales de esa litematica.
+  Para crearlo tuvo que estar al lado, y su nombre sale en la lista.
+- El servidor no comprueba que la litematica siga en Syncmatica. Si alguien la borra allí, el storage temporal queda en
+  la lista hasta que lo borren. Si la comparte otra vez, hay que crear otro.
+- Con `autoCollectMaterialListItem` de TweakerMore encendido, abrir un cofre de la obra saca de él lo que aún falte.
+  Apágalo al dejar materiales.
+- Con multiplicador mayor que 1, el HUD de Litematica escribe el total sin descontar nada. El panel del mod sí descuenta.
+- Con "hide available" encendido, un material que la obra llegó a cubrir no vuelve al HUD de Litematica hasta que
+  refrescas su lista.
+- Los números de Litematica cambian hasta 2 segundos después.
+- Una búsqueda guardada con la 1.3 no sabe de qué litematica es: pulsa otra vez **Buscar en storage**.
+- Un servidor sin halls ni bulks no deja buscar, así que tampoco descuenta.
+
 ## Dónde se guardan los archivos
 
 | Dónde | Archivo |
 |---|---|
 | Servidor | `<mundo>/aq-helper/zones.json`: las zonas |
+| Servidor | `<mundo>/aq-helper/sites.json`: los storages temporales |
 | Cliente | `config/aqhelper/progress`: lista y avance de cada servidor y cuenta |
 | Cliente | `config/aqhelper/options.json`: las opciones |
 
@@ -276,6 +342,24 @@ Con hoppers en marcha, medido aparte con Lithium y C2ME y con 1000 barriles quie
 Justo después de arrancar el servidor, con 500 hoppers, son 52 y 241 ticks. En la 1.2 esa primera lectura no terminaba en
 12 s. Mientras dura, un cambio tarda en verse hasta 100 ticks (5 s).
 
+Con una obra de 64 chunks, con un cofre doble en cada uno, al lado de los 2000 cofres dobles. Medido con la 1.4, un solo
+item por shulker y sin otro juego abierto, así que no se compara con las tablas de arriba. Son dos ejecuciones de seis
+búsquedas cada una; se da el menor y el mayor valor:
+
+| | primera, sin obra | primera, con obra | siguientes, sin obra | siguientes, con obra |
+|---|---|---|---|---|
+| Primera lectura, en ticks (máximo aceptado: 1200) | 393 a 398 | 392 a 399 | 129 a 192 | 133 a 208 |
+| Mediana por tick mientras lee | 0,32 ms | 0,32 ms | 0,27 a 0,31 ms | 0,27 a 0,31 ms |
+| Percentil 99 mientras lee | 2,0 a 2,5 ms | 2,0 a 3,9 ms | 0,37 a 0,43 ms | 0,34 a 1,30 ms |
+| Percentil 99 de todos los ticks | 1,2 a 1,3 ms | 1,1 a 1,4 ms | 0,39 a 0,54 ms | 0,38 a 0,61 ms |
+| Tick máximo | 3,6 a 4,5 ms | 7,6 a 14,1 ms | 0,4 a 0,7 ms | 0,5 a 1,4 ms |
+| Ticks de más de 1 ms | 17 de 1008 | 17 de 1009 | 0 de 2757 | 3 de 2803 |
+| Cambio visto en, como mucho (tope: 40 ticks, 2 s) | 18 | 19 | 20 | 22 |
+
+Esos 3 ticks eran menos de 0,6 ms del mod y el resto, el hilo del servidor esperando una CPU libre. El de 14,1 ms
+coincidió con el recolector de basura. La 1.3, medida igual y sin obra, da lo mismo que la 1.4: percentil 99 mientras
+lee de 0,38 a 0,54 ms en las búsquedas siguientes.
+
 ### Cliente
 
 GTX 1050 con otro juego abierto. Frame medio, con el render apagado y encendido:
@@ -292,6 +376,21 @@ Con Sodium, Iris y los demás mods de la lista de abajo, y una lista de 9 materi
 Buscar, con 308 iconos a la vista, no cambia el frame medio: 2,8 ms abierta y 2,9 ms cerrada.
 
 ## Probado y sin probar
+
+Probado con la 1.4: tests unitarios y de juego, también con Lithium y C2ME, y el cliente real con Litematica 0.15.4,
+malilib 0.16.3 y Syncmatica 0.3.11 en un servidor dedicado de pruebas:
+
+- Dos clientes a la vez con la misma litematica: lo que entra o sale de la obra cambia el número en los dos.
+- Crear la obra sin ser op, borrarla quien la creó o un op, y las dos cosas con la búsqueda en marcha.
+- Sacar del hall y dejar en la obra, en un cofre y como shulker colocado: descuenta una sola vez.
+- El descuento en el panel, y en el HUD y la pantalla de Litematica. También con "hide available" y con multiplicador 2,
+  con los límites de arriba.
+- La obra sigue ahí después de reiniciar el servidor.
+- A través de Velocity 3.4.0 sin forwarding: la lista de obras llega al entrar y la búsqueda descuenta.
+- Un cliente 1.3 en un servidor 1.4 y un cliente 1.4 en uno 1.3: los dos conectan y buscan, sin descuento.
+- Un cliente sin Syncmatica: busca como siempre, y la pestaña Obras dice que la litematica no está compartida.
+- La pestaña Obras en 1920x1080 y en una ventana de 320 px de ancho.
+- El `.jar` compilado arranca con esos mods y entra en el servidor. Lo demás se probó con el código de desarrollo.
 
 Probado con la 1.3: tests unitarios y de juego, y el cliente real con Litematica 0.15.4 y malilib 0.16.3:
 
@@ -318,6 +417,7 @@ montar el caso.
 
 **Sin probar:**
 
+- El storage temporal con más de dos jugadores a la vez, y con TweakerMore y los demás mods de la lista de arriba.
 - Un servidor dedicado con otros mods o con varios jugadores.
 - Un proxy con varios servidores o con forwarding, y otros proxies.
 - Shaders.
@@ -342,11 +442,12 @@ log la media y el máximo de su tiempo por tick y por frame, cada 200 muestras.
 ```
 ./gradlew runGametest -Pbench          # la tabla de arriba; tarda un par de minutos y usa hasta 4 GB
 ./gradlew runGametest -Pbench=mixed    # un item distinto en cada stack
+./gradlew runGametest -Pbench=site     # con una obra de 64 chunks al lado
 ```
 
 El resultado sale en las líneas `AQ-Helper bench:` del log. Los tiempos dependen del equipo y de lo que esté ejecutando.
-La tarea termina como fallida cuando el percentil 99 pasa de 1 ms, como en 3 de las 5 ejecuciones de las tablas. La fila
-"Cambio visto en, como mucho" sale de 5 cambios por búsqueda. El envío del resultado no está en las cifras por tick.
+La tarea termina como fallida cuando el percentil 99 pasa de 1 ms, como en 3 de las 5 ejecuciones de las dos primeras
+tablas. Con el equipo cargado puede fallar aunque el mod tarde lo mismo. La fila "Cambio visto en, como mucho" sale de 5 cambios por búsqueda. El envío del resultado no está en las cifras por tick.
 
 ### Con otros mods de servidor
 

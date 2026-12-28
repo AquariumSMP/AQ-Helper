@@ -45,7 +45,30 @@ class ResultsBuilderTest {
     private ResultPacket build(List<String> ids, List<ContainerRecord> records, List<ContainerRecord> emptied,
             double x) {
         Progress progress = new Progress(1, 1, 0);
-        return ResultsBuilder.build(1, ids, records, emptied, zones, progress, progress, OW, x, 64, 0);
+        return ResultsBuilder.build(1, ids, records, emptied, zones, progress, progress, null, null, OW, x, 64, 0);
+    }
+
+    @Test void theSiteOfTheSearchCountsApart() {
+        ZoneSet sites = new ZoneSet(List.of(
+                new Zone("Norte", ZoneType.HALL, OW, List.of(Box.of(0, 0, 0, 100, 100, 10))),
+                new Zone("a", ZoneType.SITE, OW, List.of(Box.of(0, 0, 20, 100, 100, 30))),
+                new Zone("b", ZoneType.SITE, OW, List.of(Box.of(0, 0, 40, 100, 100, 50)))));
+        ContainerRecord hall = record(OW, 1, 1, 5, 0);
+        List<ContainerRecord> records = List.of(hall, record(OW, 1, 25, 10, 20), record(OW, 1, 45, 500, 0));
+        Progress progress = new Progress(1, 1, 0);
+        Progress read = new Progress(2, 1, 0);
+        ResultPacket with = ResultsBuilder.build(1, List.of(STONE), records, List.of(), sites, progress, progress,
+                "a", read, OW, 0, 64, 0);
+        ResultPacket without = ResultsBuilder.build(1, List.of(STONE), records, List.of(), sites, progress, progress,
+                null, null, OW, 0, 64, 0);
+        assertEquals(new ResultPacket.SiteStock(read, List.of(30L)), with.site());
+        assertNull(without.site());
+        for (ResultPacket result : List.of(with, without)) {
+            assertEquals(new ResultPacket.Total(5, 0, 1, List.of(new ZoneAmount(0, 5)), List.of(), -1),
+                    result.totals().get(0));
+            assertEquals(List.of(hall.anchor()),
+                    result.containers().stream().map(ResultPacket.Container::anchor).toList());
+        }
     }
 
     @Test void hallsAddUpAcrossDimensions() {

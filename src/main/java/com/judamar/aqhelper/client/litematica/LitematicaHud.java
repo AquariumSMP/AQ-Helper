@@ -82,6 +82,9 @@ public final class LitematicaHud {
         int percent = HudRows.readPercent(result);
         String title = percent < 100 ? text(Msg.HUD_PROGRESS, percent)
                 : restock[0] > 0 ? text(Msg.HUD_RESTOCK_COUNT, restock[0]) : "";
+        if (ClientSearch.progress().discount() > 0) {
+            title = (title.isEmpty() ? "" : title + " · ") + text(Msg.HUD_SITE_TITLE);
+        }
         OVERLAY.set(states, title.isEmpty() ? "" : Formatting.RESET + " · " + title);
         ROWS.clear();
     }

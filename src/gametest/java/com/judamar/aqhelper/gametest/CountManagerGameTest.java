@@ -245,8 +245,9 @@ public class CountManagerGameTest implements FabricGameTest {
         Box box = box(context, CHEST, CHEST);
         ZoneSet zones = new ZoneSet(List.of(new Zone("Prueba", ZoneType.HALL,
                 context.getWorld().getRegistryKey().getValue().toString(), List.of(box))));
-        SearchManager searches = new SearchManager(context.getWorld().getServer(),
-                new StorageReader(context.getWorld().getServer()), () -> zones, setup.players::get, () -> setup.now);
+        StorageReader reader = new StorageReader(context.getWorld().getServer());
+        SearchManager searches = new SearchManager(context.getWorld().getServer(), reader, () -> zones,
+                setup.players::get, () -> setup.now);
         setup.tick = () -> AqServer.tickBoth(searches, setup.counts);
         searches.request(player, new SearchPacket(1, List.of(Registries.ITEM.getRawId(Items.STONE))));
         setup.request(player, 1, box);
@@ -255,7 +256,7 @@ public class CountManagerGameTest implements FabricGameTest {
             context.assertTrue(sent != null && sent.totals().get(0).hallLoose() == 5, "búsqueda: " + sent);
             setup.expect(player, stone(1, 5));
             searches.stop(player.getUuid());
-            searches.zonesChanged();
+            reader.stop();
         });
     }
 

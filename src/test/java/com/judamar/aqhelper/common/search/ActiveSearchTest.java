@@ -30,6 +30,19 @@ class ActiveSearchTest {
     }
 
     @Test
+    void theSiteStaysDuringAFreeSearch() {
+        casa.setRendering(true);
+        search.setList(casa);
+        casa.setSite(List.of(40L));
+        search.startFree(List.of(DIRT));
+        search.setRendering(false);
+        search.endFree();
+        assertEquals(60, casa.remaining(STONE));
+        search.setRendering(false);
+        assertEquals(100, casa.remaining(STONE));
+    }
+
+    @Test
     void aListThatWasOffComesBackOff() {
         search.setList(casa);
         search.startFree(List.of(DIRT));

@@ -6,7 +6,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Predicate;
+import org.jetbrains.annotations.Nullable;
 
 /** What one material list still needs: a snapshot, plus what the player has taken out of containers since. */
 public final class SearchProgress {
@@ -20,6 +22,9 @@ public final class SearchProgress {
     /** What the player carried of the needed ids when the search started. */
     private final Map<String, Long> carried = new LinkedHashMap<>();
     private boolean rendering;
+    private @Nullable UUID siteId;
+    // not saved: only a server answer keeps it up to date
+    private final Map<String, Long> site = new LinkedHashMap<>();
 
     private SearchProgress(String name, boolean truncated, Map<String, Long> needed) {
         this.name = name;
@@ -60,10 +65,42 @@ public final class SearchProgress {
         needed.keySet().removeIf(exists.negate());
         withdrawn.keySet().removeIf(exists.negate());
         carried.keySet().removeIf(exists.negate());
+        site.keySet().removeIf(exists.negate());
+    }
+
+    /** The Syncmatica id of the litematica, or null when it is not shared. Saved as "site". */
+    public @Nullable UUID siteId() {
+        return siteId;
+    }
+
+    public void setSiteId(@Nullable UUID id) {
+        siteId = id;
+    }
+
+    /** What the site holds of each of {@link #ids}, in that order; empty when there is none. Not saved. */
+    public void setSite(List<Long> amounts) {
+        site.clear();
+        List<String> ids = ids();
+        for (int i = 0; i < amounts.size(); i++) site.put(ids.get(i), amounts.get(i));
+    }
+
+    /** What the site holds of it, needed or not. */
+    public long inSite(String id) {
+        return site.getOrDefault(id, 0L);
+    }
+
+    /** Still to bring if there were no site. */
+    public long missing(String id) {
+        return Math.max(0, needed.getOrDefault(id, 0L) - withdrawn.getOrDefault(id, 0L));
     }
 
     public long remaining(String id) {
-        return Math.max(0, needed.getOrDefault(id, 0L) - withdrawn.getOrDefault(id, 0L));
+        return Math.max(0, missing(id) - inSite(id));
+    }
+
+    /** The items the site spares: of each material, only what is needed. */
+    public long discount() {
+        return needed.keySet().stream().mapToLong(id -> Math.min(missing(id), inSite(id))).sum();
     }
 
     public boolean truncated() {
@@ -76,6 +113,8 @@ public final class SearchProgress {
 
     public void setRendering(boolean rendering) {
         this.rendering = rendering;
+        // nothing keeps them up to date any more
+        if (!rendering) site.clear();
     }
 
     /** The player's inventory on opening and on closing a container. Returns whether anything wanted moved. */
@@ -101,6 +140,7 @@ public final class SearchProgress {
         json.add("needed", object(needed));
         json.add("withdrawn", object(withdrawn));
         json.add("carried", object(carried));
+        if (siteId != null) json.addProperty("site", siteId.toString());
         return json;
     }
 
@@ -111,6 +151,7 @@ public final class SearchProgress {
         SearchProgress progress = new SearchProgress(json.get("name").getAsString(),
                 json.get("truncated").getAsBoolean(), needed);
         progress.rendering = json.get("rendering").getAsBoolean();
+        if (json.has("site")) progress.siteId = UUID.fromString(json.get("site").getAsString());
         json.getAsJsonObject("withdrawn").entrySet()
                 .forEach(e -> progress.withdrawn.put(e.getKey(), e.getValue().getAsLong()));
         json.getAsJsonObject("carried").entrySet()

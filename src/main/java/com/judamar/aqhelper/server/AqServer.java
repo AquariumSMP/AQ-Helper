@@ -2,20 +2,27 @@ package com.judamar.aqhelper.server;
 
 import com.judamar.aqhelper.AqHelperMod;
 import com.judamar.aqhelper.common.model.Msg;
+import com.judamar.aqhelper.common.model.Site;
 import com.judamar.aqhelper.common.model.ZoneSet;
 import com.judamar.aqhelper.common.net.CountPackets;
 import com.judamar.aqhelper.common.net.Protocol;
 import com.judamar.aqhelper.common.net.SearchPacket;
+import com.judamar.aqhelper.common.net.SitePackets;
 import com.judamar.aqhelper.common.net.ZonePackets;
+import com.judamar.aqhelper.common.search.RequestGate;
+import com.judamar.aqhelper.common.storage.SiteStore;
 import com.judamar.aqhelper.common.storage.ZoneStore;
+import com.judamar.aqhelper.common.zone.SiteService;
 import com.judamar.aqhelper.common.zone.ZoneService;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
+import java.util.function.Consumer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -40,8 +47,9 @@ public final class AqServer {
      * other than the current one is ignored. {@code clients} holds the connections that said hello, by player, and is
      * only touched on that server's thread.
      */
-    private record Running(MinecraftServer server, ZoneService service, SearchManager searches, CountManager counts,
-            Map<UUID, ServerPlayNetworkHandler> clients) {}
+    private record Running(MinecraftServer server, ZoneService service, SiteService sites, SearchManager searches,
+            CountManager counts, Map<UUID, ServerPlayNetworkHandler> clients,
+            Map<UUID, RequestGate<UUID>> siteGates) {}
 
     private static volatile @Nullable Running running;
     private static volatile boolean tickFailed;
@@ -56,10 +64,13 @@ public final class AqServer {
             StorageReader.active = null;
             ZoneService service = new ZoneService(new ZoneStore(
                     server.getSavePath(WorldSavePath.ROOT).normalize().resolve("aq-helper/zones.json")));
+            SiteService sites = new SiteService(new SiteStore(
+                    server.getSavePath(WorldSavePath.ROOT).normalize().resolve("aq-helper/sites.json")));
             tickFailed = false;
             CountManager counts = new CountManager(id -> server.getPlayerManager().getPlayer(id),
                     Util::getMeasuringTimeMs);
-            running = new Running(server, service, searches(server, service), counts, new HashMap<>());
+            running = new Running(server, service, sites, searches(server, service, sites), counts, new HashMap<>(),
+                    new HashMap<>());
         });
         ServerTickEvents.END_SERVER_TICK.register(AqServer::tick);
         ServerLifecycleEvents.SERVER_STOPPING.register(AqServer::stopping);
@@ -84,6 +95,7 @@ public final class AqServer {
                 if (now == null || now.networkHandler == handler) {
                     current.searches().disconnect(id);
                     current.counts().disconnect(id);
+                    current.siteGates().remove(id);
                 }
             });
         });
@@ -96,7 +108,10 @@ public final class AqServer {
             server.execute(() -> {
                 // once per connection: a repeated hello must not resend the list
                 Running current = of(server);
-                if (current != null && current.clients().put(player.getUuid(), handler) != handler) sendZones(player);
+                if (current != null && current.clients().put(player.getUuid(), handler) != handler) {
+                    sendZones(player);
+                    sendSites(player);
+                }
             });
         });
 
@@ -115,6 +130,24 @@ public final class AqServer {
                 server.execute(() -> handleZoneDelete(player, name));
             } catch (RuntimeException e) {
                 unreadable(handler, "zone_delete", e);
+            }
+        });
+
+        ServerPlayNetworking.registerGlobalReceiver(Protocol.SITE_CREATE, (server, player, handler, buf, sender) -> {
+            try {
+                SiteService.Area area = SiteService.Area.of(SitePackets.Create.read(buf), dimension(player));
+                server.execute(() -> handleSiteCreate(player, area));
+            } catch (RuntimeException e) {
+                unreadable(handler, "site_create", e);
+            }
+        });
+
+        ServerPlayNetworking.registerGlobalReceiver(Protocol.SITE_DELETE, (server, player, handler, buf, sender) -> {
+            try {
+                UUID id = buf.readUuid();
+                server.execute(() -> handleSiteDelete(player, id));
+            } catch (RuntimeException e) {
+                unreadable(handler, "site_delete", e);
             }
         });
 
@@ -154,8 +187,8 @@ public final class AqServer {
         return current != null && current.server() == server ? current : null;
     }
 
-    private static SearchManager searches(MinecraftServer server, ZoneService service) {
-        return new SearchManager(server, new StorageReader(server), service::zones,
+    private static SearchManager searches(MinecraftServer server, ZoneService service, SiteService sites) {
+        return new SearchManager(server, new StorageReader(server), () -> sites.with(service.zones()),
                 id -> server.getPlayerManager().getPlayer(id), Util::getMeasuringTimeMs);
     }
 
@@ -174,8 +207,9 @@ public final class AqServer {
             if (running != current) return;
             StorageReader reader = StorageReader.active;
             if (reader != null) reader.stop();
-            running = new Running(server, current.service(), searches(server, current.service()), current.counts(),
-                    current.clients());
+            running = new Running(server, current.service(), current.sites(),
+                    searches(server, current.service(), current.sites()), current.counts(), current.clients(),
+                    current.siteGates());
         }
     }
 
@@ -211,29 +245,65 @@ public final class AqServer {
     public static void handleZoneCreate(ServerPlayerEntity player, ZonePackets.Create request) {
         Running current = of(player.getServer());
         if (current == null) return;
-        String dimension = player.getWorld().getRegistryKey().getValue().toString();
-        report(current, player, current.service().create(player.hasPermissionLevel(2), dimension, request),
-                Msg.ZONE_CREATED);
+        report(current, player,
+                current.service().create(player.hasPermissionLevel(2), dimension(player), request),
+                Msg.ZONE_CREATED, AqServer::sendZones);
     }
 
     public static void handleZoneDelete(ServerPlayerEntity player, String name) {
         Running current = of(player.getServer());
         if (current == null) return;
-        report(current, player, current.service().delete(player.hasPermissionLevel(2), name), Msg.ZONE_DELETED);
+        report(current, player, current.service().delete(player.hasPermissionLevel(2), name), Msg.ZONE_DELETED,
+                AqServer::sendZones);
     }
 
-    private static void report(Running current, ServerPlayerEntity player, Optional<String> error, String success) {
+    public static List<Site> sites() {
+        Running current = running;
+        return current == null ? List.of() : current.sites().sites();
+    }
+
+    public static void handleSiteCreate(ServerPlayerEntity player, SiteService.Area area) {
+        Running current = of(player.getServer());
+        if (current == null || tooSoon(current, player, area.id())) return;
+        report(current, player, current.sites().create(player.getUuid(), player.getGameProfile().getName(),
+                dimension(player), player.getX(), player.getZ(), area, current.service().zones()),
+                Msg.SITE_CREATED, AqServer::sendSites);
+    }
+
+    public static void handleSiteDelete(ServerPlayerEntity player, UUID id) {
+        Running current = of(player.getServer());
+        if (current == null || tooSoon(current, player, id)) return;
+        report(current, player, current.sites().delete(player.getUuid(), player.hasPermissionLevel(2), id),
+                Msg.SITE_DELETED, AqServer::sendSites);
+    }
+
+    /** Any player can change the sites, so not more than once a second; the player is told. */
+    private static boolean tooSoon(Running current, ServerPlayerEntity player, UUID id) {
+        boolean soon = current.siteGates()
+                .computeIfAbsent(player.getUuid(), k -> new RequestGate<>(SearchManager.REQUEST_GAP_MILLIS))
+                .offer(id, Util.getMeasuringTimeMs())
+                .isEmpty();
+        if (soon) player.sendMessage(Text.translatable(Msg.SITE_TOO_SOON));
+        return soon;
+    }
+
+    private static String dimension(ServerPlayerEntity player) {
+        return player.getWorld().getRegistryKey().getValue().toString();
+    }
+
+    private static void report(Running current, ServerPlayerEntity player, Optional<String> error, String success,
+            Consumer<ServerPlayerEntity> changedList) {
         player.sendMessage(Text.translatable(error.orElse(success)));
         if (error.isEmpty()) {
-            broadcastZones(current);
+            broadcast(current, changedList);
             current.searches().zonesChanged();
         }
     }
 
-    private static void broadcastZones(Running current) {
+    private static void broadcast(Running current, Consumer<ServerPlayerEntity> send) {
         for (UUID id : current.clients().keySet()) {
             ServerPlayerEntity player = current.server().getPlayerManager().getPlayer(id);
-            if (player != null) sendZones(player);
+            if (player != null) send.accept(player);
         }
     }
 
@@ -241,5 +311,13 @@ public final class AqServer {
         PacketByteBuf buf = PacketByteBufs.create();
         ZonePackets.writeZones(buf, zones().zones());
         ServerPlayNetworking.send(player, Protocol.ZONES, buf);
+    }
+
+    private static void sendSites(ServerPlayerEntity player) {
+        // a 1.3 client has no receiver for it
+        if (!ServerPlayNetworking.canSend(player, Protocol.SITES)) return;
+        PacketByteBuf buf = PacketByteBufs.create();
+        SitePackets.writeSites(buf, sites());
+        ServerPlayNetworking.send(player, Protocol.SITES, buf);
     }
 }

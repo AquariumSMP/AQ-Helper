@@ -22,6 +22,7 @@ public abstract class TabScreen extends Screen {
     public enum Tab {
         SEARCH(Msg.TAB_SEARCH, SearchScreen::new),
         COUNT(Msg.TAB_COUNT, CountScreen::new),
+        SITES(Msg.TAB_SITES, SitesScreen::new),
         ZONES(Msg.TAB_ZONES, ZonesScreen::new),
         OPTIONS(Msg.TAB_OPTIONS, OptionsScreen::new);
 

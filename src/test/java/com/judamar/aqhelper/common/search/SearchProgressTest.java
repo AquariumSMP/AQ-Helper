@@ -8,6 +8,7 @@ import com.judamar.aqhelper.common.search.SearchProgress.ListEntry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class SearchProgressTest {
@@ -80,6 +81,59 @@ class SearchProgressTest {
         p.retainIds(id -> !id.startsWith("mod:"));
         assertEquals(List.of(STONE), p.ids());
         assertEquals(0, p.remaining("mod:gone"));
+    }
+
+    @Test
+    void theSiteIsDiscountedDownToZero() {
+        var p = fromList("casa", List.of(new ListEntry(STONE, 100, 100), new ListEntry(DIRT, 10, 10)), 1, Map.of());
+        p.setSite(List.of(40L, 25L));
+        assertEquals(60, p.remaining(STONE));
+        assertEquals(0, p.remaining(DIRT));
+        assertEquals(50, p.discount());
+        assertEquals(25, p.inSite(DIRT));
+        p.setSite(List.of());
+        assertEquals(100, p.remaining(STONE));
+        assertEquals(10, p.remaining(DIRT));
+    }
+
+    @Test
+    void whatGoesFromTheHallToTheSiteCountsOnce() {
+        var p = fromList("casa", List.of(new ListEntry(STONE, 100, 100)), 1, Map.of());
+        p.recordContainer(Map.of(), Map.of(STONE, 64L));
+        assertEquals(36, p.remaining(STONE));
+        p.recordContainer(Map.of(STONE, 64L), Map.of());
+        assertEquals(100, p.remaining(STONE));
+        p.setSite(List.of(64L));
+        assertEquals(36, p.remaining(STONE));
+    }
+
+    @Test
+    void whatWasCarriedAndLeftInTheSiteCountsOnce() {
+        var p = carrying(100);
+        assertEquals(3356, p.remaining(STONE));
+        p.recordContainer(Map.of(STONE, 100L), Map.of());
+        assertEquals(3456, p.remaining(STONE));
+        p.setSite(List.of(100L));
+        assertEquals(3356, p.remaining(STONE));
+    }
+
+    @Test
+    void theSiteIdSurvivesTheJsonAndItsAmountsDoNot() {
+        var p = carrying(0);
+        UUID id = UUID.randomUUID();
+        p.setSiteId(id);
+        p.setSite(List.of(100L));
+        var back = SearchProgress.fromJson(JsonParser.parseString(p.toJson().toString()).getAsJsonObject());
+        assertEquals(id, back.siteId());
+        assertEquals(0, back.inSite(STONE));
+        assertEquals(3456, back.remaining(STONE));
+    }
+
+    @Test
+    void aListSavedBy13HasNoSite() {
+        var json = carrying(0).toJson();
+        assertFalse(json.has("site"));
+        assertNull(SearchProgress.fromJson(json).siteId());
     }
 
     private static SearchProgress carrying(long carried) {
